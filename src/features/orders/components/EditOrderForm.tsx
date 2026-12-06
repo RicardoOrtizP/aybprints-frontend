@@ -1,0 +1,319 @@
+import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
+import {
+  computeAlreadyPaidCents,
+  computeOrderSummary,
+  type OrderSummary,
+} from "../lib/order-totals";
+import { editOrderSchema, type EditOrderFormValues } from "../schemas";
+import {
+  DISCOUNT_TYPE_LABELS,
+  ORDER_STATUS_LABELS,
+  type Order,
+} from "../types";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { centsToPesos, formatMoney, toInputDate } from "../../../lib/format";
+import { useMemo } from "react";
+import {
+  Button,
+  Card,
+  FieldError,
+  Input,
+  Label,
+  TextField,
+} from "@heroui/react";
+import { OrderItemsSection } from "./OrderItemsSection";
+import { FormField, FormSelect } from "../../../components/ui/FormField";
+import type { Product } from "../../inventory/types";
+import { StatusBadge } from "./StatusBadge";
+
+/**
+ * buildEditOrderDefaults = construirValoresInicialesDeEdicion
+ * Convierte un pedido de la API (centavos, fecha ISO) a los valores del
+ * formulario de edición (pesos, fecha YYYY-MM-DD). El descuento guardado
+ * como monto se reconstruye: porcentaje desde el subtotal original, o
+ * pesos si era monto fijo.
+ */
+const buildEditOrderDefaults = (order: Order): EditOrderFormValues => {
+  // Porcentaje original: descuento en centavos / subtotal original.
+  const discountValue =
+    order.discountType === "PORCENTAJE" && order.subtotalCents > 0
+      ? Math.round((order.discountCents * 100) / order.subtotalCents)
+      : order.discountType === "MONTO_FIJO"
+        ? centsToPesos(order.discountCents)
+        : 0;
+  // Fecha prevista en YYYY-MM-DD para el input type="date".
+  const deliveryDate = order.expectedDeliveryDate
+    ? new Date(order.expectedDeliveryDate)
+    : null;
+  return {
+    items: order.items.map((it) => ({
+      name: it.name,
+      description: it.description ?? "",
+      quantity: it.quantity,
+      size: it.size ?? "",
+      material: it.material ?? "",
+      color: it.color ?? "",
+      //   technique: it.technique ?? '',
+      productId: it.productId ?? "",
+      unitPricePesos: centsToPesos(it.unitPriceCents),
+    })),
+    discountType: order.discountType,
+    discountValue,
+    // notes: order.notes ?? '',
+    expectedDeliveryDate:
+      deliveryDate && !Number.isNaN(deliveryDate.getTime())
+        ? toInputDate(deliveryDate)
+        : "",
+  };
+};
+// EditOrderFormProps = propiedades del formulario de edición de pedido.
+interface EditOrderFormProps {
+  // order = pedido a editar (ya cargado por el modal).
+  order: Order;
+  // onClose = alCerrar: cierra el modal (botón "Cancelar").
+  onClose: () => void;
+  // onReview = alRevisar: el formulario es válido; el modal guarda.
+  onReview: (values: EditOrderFormValues, summary: OrderSummary) => void;
+}
+
+export const EditOrderForm = ({
+  order,
+  onClose,
+  onReview,
+}: EditOrderFormProps) => {
+  // Catálogo para el select de producto de cada artículo.
+  //   const { data: productsPage } = useProducts();
+  const products: Product[] = /*productsPage?.data ??*/ [];
+
+  const {
+    control,
+    handleSubmit,
+    setValue,
+    formState: { errors },
+  } = useForm<EditOrderFormValues>({
+    resolver: zodResolver(editOrderSchema),
+    defaultValues: buildEditOrderDefaults(order),
+  });
+
+  // useFieldArray = arreglo dinámico de artículos (agregar/quitar).
+  const { fields, append, remove } = useFieldArray({ control, name: "items" });
+
+  // useWatch = observar: valores actuales para el resumen en vivo.
+  const watched = useWatch({ control });
+  const items = watched.items ?? [];
+
+  // Ya aportado (anticipo + abonos de crédito): total mínimo permitido.
+  // Ver computeAlreadyPaidCents: se deduce de total − saldo.
+  const alreadyPaidCents = useMemo(
+    () => computeAlreadyPaidCents(order),
+    [order],
+  );
+
+  // Resumen en vivo con el helper compartido (un solo lugar de cálculo).
+  // depositPesos es 0 aquí: el anticipo no se edita, solo se muestra aparte.
+  const summary = useMemo(
+    () =>
+      computeOrderSummary({
+        items,
+        discountType: watched.discountType ?? "SIN_DESCUENTO",
+        discountValue: watched.discountValue ?? 0,
+        depositPesos: 0,
+        needsInvoice: order.needsInvoice,
+      }),
+    [items, watched.discountType, watched.discountValue, order.needsInvoice],
+  );
+
+  // Validación visible antes de guardar: el total no puede bajar de lo aportado.
+  const belowMinimum = summary.totalCents < alreadyPaidCents;
+
+  // onSubmit = alEnviar: el formulario ya es válido (zod); el modal guarda.
+  // Doble candado: el botón ya está deshabilitado, pero no se envía nada
+  // por debajo del mínimo aunque el formulario se envíe por otro camino.
+  const onSubmit = (values: EditOrderFormValues) => {
+    if (summary.totalCents < alreadyPaidCents) return;
+    onReview(values, summary);
+  };
+
+  return (
+    <form noValidate onSubmit={handleSubmit(onSubmit)}>
+      <div className="flex flex-col gap-4">
+        {/* Lo ya aportado y el mínimo: siempre visibles, no solo al guardar. */}
+        <div className="rounded-xl border border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950">
+          <div className="flex flex-col gap-1 px-6 py-4 text-sm">
+            <div className="flex justify-between dark:text-slate-100 text-zinc-800">
+              <span className="font-semibold">Estatus de orden</span>
+              <span className="font-semibold">
+                <StatusBadge status={order.status} />
+              </span>
+            </div>
+            <div className="flex justify-between dark:text-slate-100 text-zinc-800">
+              <span className="font-semibold">
+                Ya aportado (anticipo + abonos de crédito)
+              </span>
+              <span className="font-semibold">
+                {formatMoney(alreadyPaidCents)}
+              </span>
+            </div>
+            <div className="flex justify-between dark:text-slate-100 text-zinc-800">
+              <span>Total mínimo permitido</span>
+              <span className="font-semibold">
+                {formatMoney(alreadyPaidCents)}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              El nuevo total no puede quedar por debajo de lo que el cliente ya
+              pagó. Si el total calculado es menor, ajusta los artículos o el
+              descuento.
+            </p>
+          </div>
+        </div>
+        {/* Datos del cliente */}
+        <div className="flex flex-col gap-3 rounded-xl border border-zinc-200 dark:bg-zinc-900/50 dark:border-zinc-900 p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-semibold">Datos del cliente</span>
+          </div>
+          <div className="flex flex-col gap-3 px-2 pb-2">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-2">
+              <div className="flex flex-col">
+                <span className="font-bold">Nombre</span>
+                <span className="font-semibold">{order.customer?.name}</span>
+              </div>
+              <div className="flex flex-col">
+                <span className="font-bold">Telefono</span>
+                <span className="font-semibold">{order.customer?.phone}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Datos de items */}
+        <OrderItemsSection
+          control={control}
+          errors={errors}
+          fields={fields}
+          append={append}
+          remove={remove}
+          products={products}
+          watchedItems={items}
+          setValue={setValue}
+        />
+
+        <div className="rounded-xl border border-zinc-200 dark:bg-zinc-900/50 dark:border-zinc-900">
+          <div className="px-6 pt-5 mb-2">
+            <span className="font-bold dark:text-slate-100 text-md">
+              Formas de pago y entrega
+            </span>
+          </div>
+          <div className="flex flex-col gap-3 px-4 pb-6">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <FormSelect
+                control={control}
+                name="discountType"
+                label="Tipo de descuento"
+                options={Object.entries(DISCOUNT_TYPE_LABELS).map(
+                  ([value, label]) => ({ value, label }),
+                )}
+              />
+              {(watched.discountType ?? "SIN_DESCUENTO") !==
+                "SIN_DESCUENTO" && (
+                <FormField
+                  control={control}
+                  name="discountValue"
+                  label={
+                    watched.discountType === "PORCENTAJE"
+                      ? "Porcentaje de descuento (%)"
+                      : "Monto de descuento ($)"
+                  }
+                  type="number"
+                  step={0.01}
+                  decimals={2}
+                />
+              )}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Controller
+                name="expectedDeliveryDate"
+                control={control}
+                render={({ field, fieldState }) => (
+                  <TextField
+                    name={field.name}
+                    value={field.value ?? ""}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    isInvalid={!!fieldState.error}
+                    className="max-w-xs"
+                  >
+                    <Label>Fecha de entrega prevista</Label>
+                    <Input type="date" />
+                    <FieldError>{fieldState.error?.message}</FieldError>
+                  </TextField>
+                )}
+              />
+            </div>
+            {/* <FormField
+              control={control}
+              name="notes"
+              label="Notas"
+              type="textarea"
+              rows={2}
+            /> */}
+          </div>
+        </div>
+
+        {/* Resumen en vivo + validación del mínimo antes de guardar. */}
+        <Card.Root className="dark:bg-zinc-900/50 rounded-xl">
+          <Card.Header className="px-6 pt-5">
+            <Card.Title>Resumen</Card.Title>
+          </Card.Header>
+          <Card.Content className="flex flex-col gap-1 px-6 pb-6 text-sm">
+            <div className="flex justify-between">
+              <span>Subtotal</span>
+              <span>{formatMoney(summary.subtotalCents)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>Descuento</span>
+              <span className="text-red-600">
+                − {formatMoney(summary.discountCents)}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span>
+                IVA 16% {order.needsInvoice ? "" : "(solo si se factura)"}
+              </span>
+              <span>{formatMoney(summary.ivaCents)}</span>
+            </div>
+            <div className="flex justify-between border-t pt-2 text-base font-bold">
+              <span>Total calculado</span>
+              <span>{formatMoney(summary.totalCents)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>Ya aportado</span>
+              <span>{formatMoney(alreadyPaidCents)}</span>
+            </div>
+            {belowMinimum && (
+              <p className="mt-2 rounded-lg border border-red-300 bg-red-50 p-3 text-sm font-medium text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+                El total calculado ({formatMoney(summary.totalCents)}) queda por
+                debajo de lo ya aportado ({formatMoney(alreadyPaidCents)}).
+                Ajusta los artículos o el descuento antes de guardar.
+              </p>
+            )}
+          </Card.Content>
+        </Card.Root>
+
+        <div className="flex gap-2">
+          <Button
+            type="submit"
+            variant="primary"
+            isDisabled={belowMinimum}
+            className="flex-1"
+          >
+            Guardar cambios
+          </Button>
+          <Button variant="secondary" onPress={onClose}>
+            Cancelar
+          </Button>
+        </div>
+      </div>
+    </form>
+  );
+};

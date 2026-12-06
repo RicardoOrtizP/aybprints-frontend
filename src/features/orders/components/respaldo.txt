@@ -1,0 +1,375 @@
+import { useEffect, useRef, useState } from "react";
+import { draggable } from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
+import {
+  getValidDropStatuses,
+  KANBAN_STATUSES,
+  ORDER_STATUS_LABELS,
+  ORDER_STATUSES,
+  type Order,
+  type OrderStatus,
+} from "../types";
+import { useOrderUiStore } from "../store";
+import { motion } from "framer-motion";
+import {
+  Calendar,
+  Eye,
+  GripVertical,
+  MoreVertical,
+  Move,
+  MoveVertical,
+  PackageCheck,
+  Pencil,
+  Receipt,
+  TrendingUp,
+} from "lucide-react";
+import { formatDate, formatMoney } from "../../../lib/format";
+import { Button } from "@heroui/react";
+import { ActionMenu } from "../../../components/ui/ActionMenu";
+import { StatusBadge } from "./StatusBadge";
+import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/element/set-custom-native-drag-preview";
+
+interface KanbanCardProps {
+  order: Order;
+  index: number;
+  onMove: (order: Order, nextStatus: OrderStatus) => void;
+}
+
+export const KanbanCard = ({ order, index, onMove }: KanbanCardProps) => {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const handleRef = useRef<HTMLDivElement>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const openOrderDialog = useOrderUiStore((s) => s.openNewOrder); // cambiar por openOrderDialog
+
+  useEffect(() => {
+    const el = cardRef.current;
+    const handle = handleRef.current;
+    if (!el || !handle) return;
+
+    return draggable({
+      element: el,
+      //   dragHandle: handle,
+      getInitialData: () => ({
+        type: "card",
+        orderId: order.id,
+        status: order.status,
+      }),
+      onGenerateDragPreview({ nativeSetDragImage }) {
+        setCustomNativeDragPreview({
+          nativeSetDragImage,
+          getOffset() {
+            return { x: 16, y: 16 };
+          },
+          render({ container }) {
+            const preview = document.createElement("div");
+            preview.textContent = `${order.folio} — ${order.customer.name}`;
+            preview.style.padding = "10px 14px";
+            preview.style.borderRadius = "10px";
+            preview.style.background = "#ffffff";
+            preview.style.color = "#0f172a";
+            preview.style.border = "1px solid #94a3b8";
+            preview.style.boxShadow = "0 8px 20px rgba(0, 0, 0, 0.18)";
+            preview.style.opacity = "0.9";
+            preview.style.fontSize = "13px";
+            preview.style.fontWeight = "600";
+            preview.style.whiteSpace = "nowrap";
+            container.appendChild(preview);
+          },
+        });
+      },
+      onDragStart: () => setIsDragging(true),
+      onDrop: () => setIsDragging(false),
+    });
+  }, [order.id, order.status]);
+
+  const moveTargets = KANBAN_STATUSES.filter((s) => s !== order.status);
+  const itemCount = order.items.reduce((acc, it) => acc + it.quantity, 0);
+
+  return (
+    <div ref={cardRef} data-order-id={order.id} className="bg-red-900">
+      <div
+        className={`p-3 rounded-xl border transition-all duration-200 ${isDragging ? "opacity-40 shadow-inner" : "hover:shadow-md"}`}
+      >
+        {/* Cabecera de la tarjeta */}
+        <div
+          className="flex items-center justify-between gap-2 mb-2.5"
+          ref={handleRef}
+          data-drag-handle
+        >
+          <span className="text-xs font-semibold tracking-wider text-slate-500 dark:text-slate-400 uppercase">
+            {order.folio}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-md transition-colors cursor-pointer"
+            >
+              {/* <MoreVertical size={14} /> */}
+            </button>
+            <div className="cursor-grab active:cursor-grabbing p-1 rounded-md">
+              {/* <Move size={14} /> */}
+              Mover
+            </div>
+          </div>
+        </div>
+        {/* Informacion principal */}
+        <div className="mb-2 space-y-0.5">
+          <p className="text-sm font-semibold text-slate-900 tracking-tight">
+            {order.customer.name}
+          </p>
+          <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
+            {order.items.length}
+          </p>
+        </div>
+        {/* footer fechas */}
+        <div className="flex items-center justify-between pt-1 border-t border-slate-100 text-[11px] text-slate-400 ">
+          <div className="flex items-center gap-1.5">
+            {/* <Calendar size={14} /> */}
+            <span>{order.createdAt}</span>
+          </div>
+          <div className="flex items-center gap-1 font-medium text-slate-600">
+            {/* <TrendingUp size={14} /> */}
+            <span>{order.expectedDeliveryDate}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+import { useEffect, useRef, useState } from "react";
+import { dropTargetForElements } from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
+import { KanbanCard } from "./KanbanCard";
+import {
+  isValidOrderMove,
+  ORDER_STATUS_COLORS,
+  ORDER_STATUS_LABELS,
+  type Order,
+  type OrderStatus,
+} from "../types";
+import { AnimatePresence } from "framer-motion";
+
+interface KanbanColumnProps {
+  status: OrderStatus;
+  orders: Order[];
+  // draggingStatus = estatus de la orden que se está arrastrando (null si
+  // no hay arrastre): la columna se atenúa si no es un destino válido.
+  draggingStatus: OrderStatus | null;
+  onMove: (order: Order, nextStatus: OrderStatus) => void;
+  onDropOrder: (orderId: string, targetStatus: OrderStatus) => void;
+}
+
+export const KanbanColumn = ({
+  status,
+  orders,
+  draggingStatus,
+  onMove,
+  onDropOrder,
+}: KanbanColumnProps) => {
+  const columnRef = useRef(null);
+  const [isOver, setIsOver] = useState(false);
+
+  const onDropRef = useRef(onDropOrder);
+  onDropRef.current = onDropOrder;
+
+  useEffect(() => {
+    const el = columnRef.current;
+    if (!el) return;
+
+    return dropTargetForElements({
+      element: el,
+      getData: () => ({
+        type: "column",
+        columnId: status,
+      }),
+      canDrop: ({ source }) => source.data.type === "card",
+      onDragEnter: () => setIsOver(true),
+      onDragLeave: () => setIsOver(false),
+      onDrop: ({ source }) => {
+        setIsOver(false);
+        onDropRef.current(String(source.data.orderId), status);
+      },
+    });
+  }, [status]);
+
+  return (
+    <section
+      ref={columnRef}
+      data-column={status}
+      style={{
+        minWidth: "280px",
+        padding: "12px",
+        borderRadius: "10px",
+        background: isOver ? "#eef6ff" : "#f6f8fa",
+        border: isOver ? "2px dashed #0969da" : "1px solid #d0d7de",
+        display: "flex",
+        flexDirection: "column",
+        gap: "8px",
+        height: "100%",
+      }}
+    >
+      <h2 style={{ margin: 0, fontSize: "1rem" }}>
+        {ORDER_STATUS_LABELS[status]}
+      </h2>
+      {orders.map((card, idx) => (
+        <KanbanCard key={card.id} order={card} index={idx} onMove={onMove} />
+      ))}
+    </section>
+  );
+};
+
+
+
+
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+import { Button, Input, TextField } from "@heroui/react";
+import { PageTransition } from "../../../components/PageTransition";
+import { PageHeader } from "../../../components/ui/PageHeader";
+import { KanbanColumn } from "../components/KanbanColumn";
+import { KANBAN_STATUSES, type OrderStatus } from "../types";
+import { KanbanSquare } from "lucide-react";
+import { handleKanbanDrop } from "../lib/kanban";
+import { useEffect, useMemo, useState } from "react";
+import { monitorForElements } from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
+import { useUpdateOrderStatus } from "../mutations";
+import { useOrders } from "../queries";
+import { useOrderUiStore } from "../store";
+import { motion } from "framer-motion";
+
+export const KanbanPage = () => {
+  const openNewOrder = useOrderUiStore((s) => s.openNewOrder);
+  const [search, setSearch] = useState("");
+  const [draggingStatus, setDraggingStatus] = useState<OrderStatus | null>(
+    null,
+  );
+  // El Kanban muestra solo órdenes activas (sin ENTREGADO ni CANCELADO).
+  const { data, isLoading, isError } = useOrders({ limit: 100 });
+  const move = useUpdateOrderStatus();
+
+  // Monitor global: sabe qué estatus se está arrastrando (para atenuar
+  // las columnas que no son destino válido). El drop lo maneja cada
+  // columna con su propio dropTargetForElements.
+  useEffect(
+    () =>
+      monitorForElements({
+        onDragStart: ({ source }) =>
+          setDraggingStatus(source.data.status as OrderStatus),
+        onDrop: () => setDraggingStatus(null),
+      }),
+    [],
+  );
+
+  const orders = useMemo(() => {
+    const all = data?.data ?? [];
+    const active = all.filter((o) => KANBAN_STATUSES.includes(o.status));
+    if (!search.trim()) return active;
+    const q = search.trim().toLowerCase();
+    return active.filter(
+      (o) =>
+        o.folio.toLowerCase().includes(q) ||
+        o.customer?.name.toLowerCase().includes(q) ||
+        o.customer?.phone.includes(q),
+    );
+  }, [data, search]);
+
+  const handleDropOrder = (orderId: string, targetStatus: OrderStatus) => {
+    const order = orders.find((o) => o.id === orderId);
+    handleKanbanDrop({
+      order,
+      targetStatus,
+      move: (args) => move.mutate(args),
+    });
+  };
+
+  return (
+    <PageTransition>
+      <div className="flex flex-col gap-4">
+        <PageHeader
+          title="Tablero Kanban"
+          subtitle="Arrastra las tarjetas entre columnas o usa el botón Mover. Solo se muestran órdenes activas (sin entregadas ni canceladas)."
+          actions={
+            <Button variant="primary" onPress={openNewOrder}>
+              Nueva orden
+            </Button>
+          }
+          kpis={[
+            {
+              label: "Órdenes activas",
+              value: data ? String(orders.length) : "—",
+              icon: KanbanSquare,
+              tone: "cyan",
+            },
+          ]}
+        />
+
+        <TextField aria-label="Buscar en el tablero" className="max-w-md">
+          <Input
+            placeholder="Buscar por folio, cliente o teléfono..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </TextField>
+
+        {isLoading && (
+          <p className="py-12 text-center text-sm text-muted">
+            Cargando tablero...
+          </p>
+        )}
+        {isError && (
+          <p className="text-sm text-red-600">No se pudo cargar el tablero.</p>
+        )}
+
+        {!isLoading && !isError && (
+          <div className="flex gap-1 overflow-x-auto pb-4 items-start scrollbar-thin scrollbar-thumb-slate-300 scrollbar-track-transparent hover:scrollbar-thumb-slate-400">
+            {KANBAN_STATUSES.map((status, i) => (
+              <div>
+                <KanbanColumn
+                  key={status}
+                  status={status}
+                  orders={orders.filter((o) => o.status === status)}
+                  draggingStatus={draggingStatus}
+                  onMove={(order, nextStatus) =>
+                    move.mutate({ id: order.id, status: nextStatus })
+                  }
+                  onDropOrder={handleDropOrder}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </PageTransition>
+  );
+};
