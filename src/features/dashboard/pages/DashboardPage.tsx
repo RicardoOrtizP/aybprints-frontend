@@ -21,6 +21,7 @@ import {
   UserPlus,
   Wallet,
   type LucideIcon,
+  HandCoins,
 } from "lucide-react";
 import { useDashboardStats } from "../queries";
 import { useItemsRanking } from "../../orders/queries";
@@ -145,6 +146,12 @@ export const DashboardPage = () => {
                 gradient="from-[#FF2E7E] to-[#FF5C9E] dark:from-[#FF2E7E]/50 dark:to-[#FF5C9E]/50"
               />
               <KpiCard
+                label="Cobrado en el periodo"
+                value={formatMoney(kpis.collectedCents)}
+                icon={HandCoins}
+                gradient="from-emerald-600 to-green-400"
+              />
+              <KpiCard
                 label="Ticket promedio"
                 value={formatMoney(kpis.averageTicketCents)}
                 icon={Receipt}
@@ -207,7 +214,9 @@ export const DashboardPage = () => {
                     Ingresos por día
                   </h2>
                   <p className="text-sm text-slate-500 dark:text-slate-400">
-                    Lo que suman los pedidos creados cada día (sin cancelados).
+                    {/* Lo que suman los pedidos creados cada día (sin cancelados). */}
+                    Lo vendido (pedidos creados, sin cancelados) y lo cobrado
+                    cada día.
                   </p>
                 </div>
                 <div className="px-6 pb-6">
@@ -234,6 +243,12 @@ export const DashboardPage = () => {
                           dataKey="revenueCents"
                           name="Ingresos"
                           fill="#FF2E7E"
+                          isAnimationActive={false}
+                        />
+                        <Bar
+                          dataKey="collectedCents"
+                          name="Cobrado"
+                          fill="#10B981"
                           isAnimationActive={false}
                         />
                       </BarChart>

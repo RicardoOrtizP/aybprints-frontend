@@ -12,9 +12,19 @@ import { PageHeader } from "../../../components/ui/PageHeader";
 import { Button, Input, TextField } from "@heroui/react";
 import { KanbanSquare } from "lucide-react";
 import { PageTransition } from "../../../components/PageTransition";
+import { OrderDetailsDialog } from "../../orders/components/OrderDetailDialog ";
+import { OrderReceiptDialog } from "../../orders/components/OrderReceiptDialog";
+import { EditOrderModal } from "../../orders/components/EditOrderModal";
+import { DeliveryOrderDialog } from "../../orders/components/DeliverOrderDialog";
 
 export function KanbanPage() {
   const openNewOrder = useOrderUiStore((s) => s.openNewOrder);
+
+  const orderSelected = useOrderUiStore((s) => s.orderSelected);
+  const orderAction = useOrderUiStore((s) => s.orderAction);
+  const setOrderAction = useOrderUiStore((s) => s.setOrderAction);
+  const setOrderSelected = useOrderUiStore((s) => s.setOrderSelected);
+
   const [search, setSearch] = useState("");
   const [draggingStatus, setDraggingStatus] = useState<OrderStatus | null>(
     null,
@@ -78,7 +88,6 @@ export function KanbanPage() {
             },
           ]}
         />
-
         <TextField aria-label="Buscar en el tablero" className="max-w-md">
           <Input
             placeholder="Buscar por folio, cliente o teléfono..."
@@ -116,6 +125,42 @@ export function KanbanPage() {
           </div>
         )}
       </div>
+      {orderSelected && orderAction === "VIEW" && (
+        <OrderDetailsDialog
+          order={orderSelected}
+          onClose={() => {
+            setOrderAction("");
+            setOrderSelected(null);
+          }}
+        />
+      )}
+      {orderSelected && orderAction === "EDIT" && (
+        <EditOrderModal
+          order={orderSelected}
+          onClose={() => {
+            setOrderAction("");
+            setOrderSelected(null);
+          }}
+        />
+      )}
+      {orderSelected && orderAction === "DELIVERY" && (
+        <DeliveryOrderDialog
+          order={orderSelected}
+          onClose={() => {
+            setOrderAction("");
+            setOrderSelected(null);
+          }}
+        />
+      )}
+      {orderSelected && orderAction === "RECEIPT" && (
+        <OrderReceiptDialog
+          order={orderSelected}
+          onClose={() => {
+            setOrderAction("");
+            setOrderSelected(null);
+          }}
+        />
+      )}
     </PageTransition>
   );
 }

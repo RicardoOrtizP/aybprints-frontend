@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { todayInputDate, daysAgoInputDate } from "../../lib/format";
+import type { Order } from "./types";
 
 interface OrderUiState {
   ordersSearch: string;
@@ -14,6 +15,11 @@ interface OrderUiState {
   newOrderOpen: boolean;
   openNewOrder: () => void;
   closeNewOrder: () => void;
+
+  orderSelected: Order | null;
+  setOrderSelected: (order: Order | null) => void;
+  orderAction: string;
+  setOrderAction: (action: string) => void;
 }
 
 export const useOrderUiStore = create<OrderUiState>((set) => ({
@@ -29,4 +35,8 @@ export const useOrderUiStore = create<OrderUiState>((set) => ({
   newOrderOpen: false,
   openNewOrder: () => set({ newOrderOpen: true }),
   closeNewOrder: () => set({ newOrderOpen: false }),
+  orderSelected: null,
+  orderAction: "",
+  setOrderAction: (orderAction) => set({ orderAction }),
+  setOrderSelected: (orderSelected) => set({ orderSelected }),
 }));

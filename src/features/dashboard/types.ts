@@ -7,6 +7,7 @@ export interface DashboardRevenueDay {
   date: string; // YYYY-MM-DD
   ordersCount: number;
   revenueCents: number;
+  collectedCents: number;
 }
 
 // DashboardStatusCount = cuantos pedidos hay HOY en cada estatus.
@@ -21,6 +22,7 @@ export interface DashboardKpis {
   revenueCents: number;
   deliveredCount: number;
   pendingCount: number;
+  collectedCents: number;
   cancelledCount: number;
   averageTicketCents: number;
   newCustomersCount: number;

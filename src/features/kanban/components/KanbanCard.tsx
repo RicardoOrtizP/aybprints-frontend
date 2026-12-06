@@ -5,10 +5,16 @@ import {
   Calendar,
   EllipsisVertical,
   GripVertical,
+  Info,
   MenuIcon,
+  PackageCheck,
+  ReceiptText,
+  SquarePen,
 } from "lucide-react";
 import { formatDate, formatMoney, isOverdue } from "../../../lib/format";
 import { Button } from "@heroui/react";
+import { ActionMenu } from "../../../components/ui/ActionMenu";
+import { useOrderUiStore } from "../../orders/store";
 
 interface KanbanCardProps {
   order: Order;
@@ -42,6 +48,9 @@ export const KanbanCard = ({ order, index, onMove }: KanbanCardProps) => {
     order.status !== "ENTREGADO" &&
     order.status !== "CANCELADO";
 
+  const setOrderAction = useOrderUiStore((s) => s.setOrderAction);
+  const setOrderSelected = useOrderUiStore((s) => s.setOrderSelected);
+
   return (
     <div ref={ref} data-order-id={order.id}>
       <div>
@@ -61,9 +70,75 @@ export const KanbanCard = ({ order, index, onMove }: KanbanCardProps) => {
                 {order.folio}
               </span>
               <span className="ml-auto text-sm font-bold">
-                <Button size="sm" isIconOnly variant="ghost">
-                  <EllipsisVertical size={14} />
-                </Button>
+                <ActionMenu
+                  trigger={
+                    <Button
+                      isIconOnly
+                      size="sm"
+                      aria-label="Menu"
+                      variant="secondary"
+                      className="dark:text-white! text-zinc-900!"
+                    >
+                      <EllipsisVertical />
+                    </Button>
+                  }
+                  sections={[
+                    {
+                      header: "Acciones",
+                      items: [
+                        {
+                          id: `o-${order.id}-opt`,
+                          label: "Ver orden",
+                          description: "Ver detalle de orden",
+                          icon: Info,
+                          onSelect: () => {
+                            setOrderAction("VIEW");
+                            setOrderSelected(order);
+                            // setActionSelected("view");
+                            // setOrderSelected(o);
+                          },
+                        },
+                        {
+                          id: `o-${order.id}-edit`,
+                          label: "Editar orden",
+                          description: "Editar datos de la orden",
+                          icon: SquarePen,
+                          onSelect: () => {
+                            setOrderAction("EDIT");
+                            setOrderSelected(order);
+                            // setActionSelected("edit");
+                            // setOrderSelected(o);
+                          },
+                        },
+                        {
+                          id: `o-${order.id}-receipt`,
+                          label: "Recibo",
+                          description: "Ver recibo de orden",
+                          icon: ReceiptText,
+                          onSelect: () => {
+                            setOrderAction("RECEIPT");
+                            setOrderSelected(order);
+                            // setActionSelected("receipt");
+                            // setOrderSelected(o);
+                          },
+                        },
+                        {
+                          id: `o-${order.id}-delivery`,
+                          label: "Entregar orden",
+                          description: "Marcar orden como entregada",
+                          icon: PackageCheck,
+                          isDisabled:
+                            order.status === "CANCELADO" ||
+                            order.status === "ENTREGADO",
+                          onSelect: () => {
+                            setOrderAction("DELIVERY");
+                            setOrderSelected(order);
+                          },
+                        },
+                      ],
+                    },
+                  ]}
+                />
               </span>
             </div>
             {/* Nombre del cliente */}
