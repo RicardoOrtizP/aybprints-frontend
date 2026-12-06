@@ -71,9 +71,6 @@ export const AuthLayout = ({ children }: { children: ReactNode }) => (
               Órdenes
             </span>
             <span className="rounded-full bg-white/10 px-3 py-1 text-xs">
-              Inventario
-            </span>
-            <span className="rounded-full bg-white/10 px-3 py-1 text-xs">
               Caja
             </span>
             <span className="rounded-full bg-white/10 px-3 py-1 text-xs">
