@@ -7,7 +7,7 @@ import {
   GripVertical,
   MenuIcon,
 } from "lucide-react";
-import { formatDate, formatMoney } from "../../../lib/format";
+import { formatDate, formatMoney, isOverdue } from "../../../lib/format";
 import { Button } from "@heroui/react";
 
 interface KanbanCardProps {
@@ -36,6 +36,11 @@ export const KanbanCard = ({ order, index, onMove }: KanbanCardProps) => {
   }, [order.id, order.status]);
 
   const totalPieces = order.items.reduce((acc, item) => acc + item.quantity, 0);
+
+  const overdue =
+    isOverdue(order.expectedDeliveryDate) &&
+    order.status !== "ENTREGADO" &&
+    order.status !== "CANCELADO";
 
   return (
     <div ref={ref} data-order-id={order.id}>
@@ -94,9 +99,11 @@ export const KanbanCard = ({ order, index, onMove }: KanbanCardProps) => {
                 </span>
               </div>
               {/* Indicador de retraso */}
-              <div className="inline-flex items-center gap-1 h-5 px-2 rounded-full bg-red-50 dark:bg-red-400/15 border border-red-200 dark:border-red-500/50 dark:text-red-400/90 text-red-600 text-[11px] font-semibold leading-none cursor-pointer">
-                Retrasda · 2h 15m
-              </div>
+              {overdue && (
+                <div className="inline-flex items-center gap-1 h-5 px-2 rounded-full bg-red-50 dark:bg-red-400/15 border border-red-200 dark:border-red-500/50 dark:text-red-400/90 text-red-600 text-[11px] font-semibold leading-none cursor-pointer">
+                  Retrasda
+                </div>
+              )}
             </div>
           </div>
         </div>
