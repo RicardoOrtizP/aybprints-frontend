@@ -7,7 +7,7 @@ import {
   todayInputDate,
 } from "../../../lib/format";
 import { PageHeader } from "../../../components/ui/PageHeader";
-import { Button, Card, Input } from "@heroui/react";
+import { Button, Card, Input, Tooltip as HTooltip } from "@heroui/react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
@@ -436,29 +436,15 @@ function KpiCard({
       <div className="relative flex flex-col gap-1 p-4">
         <p className="text-sm font-medium text-white/80">{label}</p>
         <div className="relative shrink-0">
-          <button
-            type="button"
-            aria-label={`¿Qué significa ${label}?`}
-            aria-expanded={open}
-            onClick={() => setOpen((v) => !v)}
-            onBlur={() => setOpen(false)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") setOpen(false);
-            }}
-            className="flex h-5 w-5 items-center justify-center rounded-full bg-white/20 text-white transition hover:bg-white/30 focus-visible:outline-2 focus-visible:outline-white"
-          >
-            <Info size={13} aria-hidden />
-          </button>
-          <div
-            role="tooltip"
-            className={`absolute right-0 top-6 z-20 w-56 rounded-lg bg-slate-900 p-3 text-xs font-normal leading-relaxed text-white shadow-xl transition-opacity ${
-              open
-                ? "opacity-100"
-                : "pointer-events-none opacity-0 group-hover:opacity-100"
-            }`}
-          >
-            {description}
-          </div>
+          <HTooltip delay={0}>
+            <Button variant="secondary">
+              <Info size={14} />
+            </Button>
+            <HTooltip.Content showArrow>
+              <HTooltip.Arrow />
+              <p>This is a tooltip</p>
+            </HTooltip.Content>
+          </HTooltip>
         </div>
         <p className={small ? "text-xl font-bold" : "text-2xl font-bold"}>
           <SplitText text={value} />
