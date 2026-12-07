@@ -437,12 +437,12 @@ function KpiCard({
         <p className="text-sm font-medium text-white/80">{label}</p>
         <div className="relative shrink-0">
           <HTooltip delay={0}>
-            <Button variant="secondary">
-              <Info size={14} />
+            <Button variant="ghost" size="sm">
+              <Info size={10} />
             </Button>
             <HTooltip.Content showArrow>
               <HTooltip.Arrow />
-              <p>This is a tooltip</p>
+              <p>{description}</p>
             </HTooltip.Content>
           </HTooltip>
         </div>
