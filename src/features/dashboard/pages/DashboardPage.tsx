@@ -434,8 +434,7 @@ function KpiCard({
       className={`relative overflow-hidden rounded-xl border-0 bg-gradient-to-br text-white shadow-lg ${gradient}`}
     >
       <div className="relative flex flex-col gap-1 p-4">
-        <p className="text-sm font-medium text-white/80">{label}</p>
-        <div className="relative shrink-0">
+        <div className="flex">
           <HTooltip delay={0}>
             <Button variant="ghost" size="sm">
               <Info size={10} />
@@ -445,7 +444,9 @@ function KpiCard({
               <p>{description}</p>
             </HTooltip.Content>
           </HTooltip>
+          <p className="text-sm font-medium text-white/80">{label}</p>
         </div>
+
         <p className={small ? "text-xl font-bold" : "text-2xl font-bold"}>
           <SplitText text={value} />
         </p>
