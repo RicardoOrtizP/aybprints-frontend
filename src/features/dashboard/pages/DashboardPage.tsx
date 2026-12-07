@@ -434,7 +434,7 @@ function KpiCard({
       className={`relative overflow-hidden rounded-xl border-0 bg-gradient-to-br text-white shadow-lg ${gradient}`}
     >
       <div className="relative flex flex-col gap-1 p-4">
-        <div className="flex">
+        <div className="flex items-center">
           <HTooltip delay={0}>
             <Button variant="ghost" size="sm">
               <Info size={10} />
