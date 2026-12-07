@@ -22,6 +22,7 @@ import {
   Wallet,
   type LucideIcon,
   HandCoins,
+  Info,
 } from "lucide-react";
 import { useDashboardStats } from "../queries";
 import { useItemsRanking } from "../../orders/queries";
@@ -138,42 +139,49 @@ export const DashboardPage = () => {
                 value={String(kpis.ordersCount)}
                 icon={ShoppingBag}
                 gradient="from-blue-500 to-sky-400 dark:from-blue-500/50 dark:to-sky-400/50"
+                description="Pedidos creados dentro del periodo elegido, sin contar los cancelados."
               />
               <KpiCard
                 label="Ingresos del periodo"
                 value={formatMoney(kpis.revenueCents)}
                 icon={Banknote}
                 gradient="from-[#FF2E7E] to-[#FF5C9E] dark:from-[#FF2E7E]/50 dark:to-[#FF5C9E]/50"
+                description="Suma del total de los pedidos creados en el periodo, sin cancelados. Es lo vendido, no lo cobrado: un pedido a crédito cuenta por su total completo el día que se crea, aunque todavía no se haya pagado."
               />
               <KpiCard
                 label="Cobrado en el periodo"
                 value={formatMoney(kpis.collectedCents)}
                 icon={HandCoins}
                 gradient="from-emerald-600 to-green-400"
+                description="Dinero que realmente entró en el periodo: efectivo en caja, transferencias, depósitos y anticipos. No cuenta lo vendido que aún no se cobra."
               />
               <KpiCard
                 label="Ticket promedio"
                 value={formatMoney(kpis.averageTicketCents)}
                 icon={Receipt}
                 gradient="from-violet-500 to-purple-400 dark:from-violet-500/50 dark:to-purple-400/50"
+                description="Ingresos del periodo divididos entre los pedidos del periodo."
               />
               <KpiCard
                 label="Entregados"
                 value={String(kpis.deliveredCount)}
                 icon={PackageCheck}
                 gradient="from-emerald-500 to-teal-400 dark:from-emerald-500/50 dark:to-teal-400/50"
+                description="Pedidos entregados dentro del periodo, según su fecha de entrega."
               />
               <KpiCard
                 label="Pendientes ahora"
                 value={String(kpis.pendingCount)}
                 icon={Clock}
                 gradient="from-amber-500 to-[#FFC400] dark:from-amber-500/50 dark:to-[#FFC400]/50"
+                description="Pedidos activos en este momento (pendiente, diseño, corte, armado o listo para entrega). No depende del periodo elegido."
               />
               <KpiCard
                 label="Crédito pendiente"
                 value={formatMoney(kpis.pendingCreditCents)}
                 icon={CreditCard}
                 gradient="from-orange-500 to-amber-400 dark:from-orange-500/50 dark:to-amber-400/50"
+                description="Saldo pendiente de todos los créditos que aún no están saldados. No depende del periodo elegido."
               />
             </div>
 
@@ -185,6 +193,7 @@ export const DashboardPage = () => {
                 icon={UserPlus}
                 gradient="from-cyan-500 to-sky-400 dark:from-cyan-500/50 dark:to-sky-400/50"
                 small
+                description="Clientes que se registraron por primera vez dentro del periodo."
               />
               <KpiCard
                 label="Créditos vencidos"
@@ -192,6 +201,7 @@ export const DashboardPage = () => {
                 icon={AlarmClock}
                 gradient="from-red-500 to-rose-400 dark:from-red-500/50 dark:to-rose-400/50"
                 small
+                description="Créditos con saldo pendiente cuya próxima fecha de cobro ya pasó."
               />
               <KpiCard
                 label="Caja esperada"
@@ -203,6 +213,7 @@ export const DashboardPage = () => {
                 icon={Wallet}
                 gradient="from-teal-600 to-cyan-500 dark:from-teal-600/50 dark:to-cyan-500/50"
                 small
+                description="Efectivo que debería haber en la caja abierta: apertura + ingresos − gastos. Si no hay caja abierta, muestra 'Sin caja abierta'."
               />
             </div>
 
@@ -408,19 +419,47 @@ function KpiCard({
   icon: Icon,
   gradient,
   small = false,
+  description,
 }: {
   label: string;
   value: string;
   icon: LucideIcon;
   gradient: string;
   small?: boolean;
+  description: string;
 }) {
+  const [open, setOpen] = useState(false);
   return (
     <div
       className={`relative overflow-hidden rounded-xl border-0 bg-gradient-to-br text-white shadow-lg ${gradient}`}
     >
       <div className="relative flex flex-col gap-1 p-4">
         <p className="text-sm font-medium text-white/80">{label}</p>
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            aria-label={`¿Qué significa ${label}?`}
+            aria-expanded={open}
+            onClick={() => setOpen((v) => !v)}
+            onBlur={() => setOpen(false)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setOpen(false);
+            }}
+            className="flex h-5 w-5 items-center justify-center rounded-full bg-white/20 text-white transition hover:bg-white/30 focus-visible:outline-2 focus-visible:outline-white"
+          >
+            <Info size={13} aria-hidden />
+          </button>
+          <div
+            role="tooltip"
+            className={`absolute right-0 top-6 z-20 w-56 rounded-lg bg-slate-900 p-3 text-xs font-normal leading-relaxed text-white shadow-xl transition-opacity ${
+              open
+                ? "opacity-100"
+                : "pointer-events-none opacity-0 group-hover:opacity-100"
+            }`}
+          >
+            {description}
+          </div>
+        </div>
         <p className={small ? "text-xl font-bold" : "text-2xl font-bold"}>
           <SplitText text={value} />
         </p>
