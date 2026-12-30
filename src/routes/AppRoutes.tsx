@@ -23,6 +23,8 @@ import { NotFoundPage } from "../features/auth/pages/NotFoundPage";
 import { RequireRole } from "../features/auth/components/RequireRole";
 import { DashboardPage } from "../features/dashboard/pages/DashboardPage";
 import { ProfilePage } from "../features/profile/pages/ProfilePage";
+import { InventoryPage } from "../features/inventory/pages/InventoryPage";
+import { BankAccountsPage } from "../features/bank/BankAccountsPage";
 
 export const AppRoutes = () => {
   const location = useLocation();
@@ -41,17 +43,19 @@ export const AppRoutes = () => {
           <Route element={<RequireAuth />}>
             <Route element={<AppLayout />}>
               <Route path="/home" element={<>Home page</>} />
-              <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/customers" element={<CustomersPage />} />
               <Route path="/cash" element={<CashPage />} />
-              <Route path="/cash-history" element={<CashHistoryPage />} />
               <Route path="/orders" element={<OrderPage />} />
               <Route path="/credits" element={<CreditsPage />} />
               <Route path="/boards" element={<KanbanPage />} />
               <Route path="/ranking" element={<RankingPage />} />
               <Route path="/profile" element={<ProfilePage />} />
+              <Route path="/catalog" element={<InventoryPage />} />
               <Route element={<RequireRole roles={["ADMIN"]} />}>
                 <Route path="/users" element={<UsersPage />} />
+                <Route path="/bank-accounts" element={<BankAccountsPage />} />
+                <Route path="/dashboard" element={<DashboardPage />} />
+                <Route path="/cash-history" element={<CashHistoryPage />} />
               </Route>
 
               <Route path="/unauthorized" element={<UnauthorizedPage />} />

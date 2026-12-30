@@ -30,6 +30,7 @@ import { OrderItemsSection } from "./OrderItemsSection";
 import { PaymentSection } from "./PaymentSection";
 import { OrderSummaryCard } from "./OrderSummaryCard";
 import { Button } from "@heroui/react";
+import { useProducts } from "../../inventory/queries";
 
 interface NewOrderFormProps {
   onClose: () => void;
@@ -37,10 +38,6 @@ interface NewOrderFormProps {
 }
 
 export const NewOrderForm = ({ onClose, onReview }: NewOrderFormProps) => {
-  // Catalogo para el select de producto de cada articulo
-  // const { data: productPage} = useProducts();
-  const products: Product[] = []; // productPage?.data ?? [];
-
   // Estado de la búsqueda de cliente por telefono
   const [foundCustomer, setFoundCustomer] = useState<Customer | null>(null);
   const [phoneState, setPhoneState] = useState<PhoneState>("idle");
@@ -53,6 +50,7 @@ export const NewOrderForm = ({ onClose, onReview }: NewOrderFormProps) => {
   } = useForm<NewOrderFormValues>({
     resolver: zodResolver(newOrderSchema),
     defaultValues: newOrderDefaults,
+    mode: "onBlur",
   });
 
   // useFieldArray = arreglo dinámico de artículos (agregar/quitar).
@@ -81,6 +79,29 @@ export const NewOrderForm = ({ onClose, onReview }: NewOrderFormProps) => {
     ],
   );
 
+  // Método del anticipo por defecto (el usuario lo puede cambiar en
+  // PaymentSection): con anticipo, EFECTIVO lo fija solo; con
+  // TRANSFERENCIA arranca en Transferencia; a CRÉDITO arranca en
+  // Transferencia. Sin anticipo no se pregunta ni se manda. Solo se
+  // escribe cuando el valor actual no vale, para no pisar lo elegido.
+  const paymentType = watched.paymentType ?? "EFECTIVO";
+  const depositPesos = watched.depositPesos ?? 0;
+  const depositMethod = watched.depositMethod;
+  useEffect(() => {
+    if (depositPesos <= 0) return;
+    if (paymentType === "EFECTIVO" && depositMethod !== "EFECTIVO") {
+      setValue("depositMethod", "EFECTIVO", { shouldValidate: true });
+    } else if (
+      paymentType === "TRANSFERENCIA" &&
+      depositMethod !== "TRANSFERENCIA" &&
+      depositMethod !== "DEPOSITO"
+    ) {
+      setValue("depositMethod", "TRANSFERENCIA", { shouldValidate: true });
+    } else if (paymentType === "CREDITO" && !depositMethod) {
+      setValue("depositMethod", "TRANSFERENCIA", { shouldValidate: true });
+    }
+  }, [paymentType, depositPesos, depositMethod, setValue]);
+
   // lastLookupPhoneRef = último teléfono buscado: evita buscar dos veces
   // el mismo número (el debounce y el blur pueden coincidir).
   const lastLookupPhoneRef = useRef("");
@@ -88,8 +109,11 @@ export const NewOrderForm = ({ onClose, onReview }: NewOrderFormProps) => {
   // respuesta lenta llega después de una búsqueda más reciente, se ignora
   // (sin esto, el banner podría mostrar el cliente del número viejo).
   const lookupRequestIdRef = useRef(0);
-  // lookupPhone = buscarClientePorTelefono: al salir del campo de teléfono,
-  // consulta GET /customers/by-phone para reutilizar un cliente existente.
+
+  // lookupPhone = buscarClientePorTelefono: consulta GET /customers/by-phone
+  // para reutilizar un cliente existente. Es el único punto de entrada:
+  // lo llaman el debounce (al dejar de escribir) y el blur (al salir del
+  // campo). Con menos de 8 dígitos no busca y limpia el banner anterior.
   const lookupPhone = useCallback(async (phone: string) => {
     const clean = phone.trim();
     if (clean.length < 8) {
@@ -120,13 +144,6 @@ export const NewOrderForm = ({ onClose, onReview }: NewOrderFormProps) => {
     }
   }, []);
 
-  // useFoundCustomer = usarClienteEncontrado: autocompleta nombre y guarda su id.
-  const useFoundCustomer = () => {
-    if (!foundCustomer) return;
-    setValue("name", foundCustomer.name, { shouldValidate: true });
-    setValue("customerId", foundCustomer.id);
-  };
-
   // lookupDebounce = búsqueda al dejar de escribir: 500 ms después de la
   // última tecla se busca el teléfono, sin esperar a salir del campo.
   // Antes el lookup solo vivía en el onBlur del FormField, así que si el
@@ -147,12 +164,22 @@ export const NewOrderForm = ({ onClose, onReview }: NewOrderFormProps) => {
     return () => clearTimeout(timer);
   }, [phone, lookupPhone]);
 
+  // useFoundCustomer = usarClienteEncontrado: autocompleta nombre y guarda su id.
+  const useFoundCustomer = () => {
+    if (!foundCustomer) return;
+    setValue("name", foundCustomer.name, { shouldValidate: true });
+    setValue("customerId", foundCustomer.id);
+  };
+
   // onSubmit = alEnviar: el formulario ya validó con zod; pasa los valores
   // y el resumen al modal para la confirmación (aquí NO se manda el POST).
   const onSubmit = (values: NewOrderFormValues) => {
     onReview(values, summary);
   };
 
+  // Catalogo para el select de producto de cada articulo
+  const { data: productsPage } = useProducts({ isActive: true });
+  const products = productsPage?.data ?? [];
   return (
     <form id="new-order-form" onSubmit={handleSubmit(onSubmit)} noValidate>
       <motion.div
@@ -192,6 +219,8 @@ export const NewOrderForm = ({ onClose, onReview }: NewOrderFormProps) => {
             paymentType={watched.paymentType ?? "EFECTIVO"}
             discountType={watched.discountType ?? "SIN_DESCUENTO"}
             needsInvoice={watched.needsInvoice ?? false}
+            depositPesos={watched.depositPesos ?? 0}
+            setValue={setValue}
           />
         </motion.div>
 

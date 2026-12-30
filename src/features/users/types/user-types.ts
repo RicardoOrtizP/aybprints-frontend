@@ -21,6 +21,7 @@ export interface AdminUser {
   role: AdminRole;
   isActive: boolean;
   createdAt: string;
+  emailVerifiedAt: string;
 }
 
 export interface UsersFilters {

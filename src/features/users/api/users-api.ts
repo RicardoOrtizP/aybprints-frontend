@@ -1,4 +1,4 @@
-import { apiClient } from "../../../lib/apli-client";
+import { apiClient } from "../../../lib/api-client";
 import { unwrapPage, type Page } from "../../../lib/format";
 import type {
   AdminUser,
@@ -47,5 +47,48 @@ export const updateUserActive = async ({
   const { data } = await apiClient.patch<AdminUser>(`/users/${id}/active`, {
     isActive,
   });
+  return data;
+};
+
+export interface VerifiedUserResult {
+  id: string;
+  name?: string;
+  email?: string;
+  emailVerifiedAt?: string | null;
+}
+
+// ChangeUserPasswordResult = resultado de cambiar la contraseña
+// (respuesta de PATCH .../password). La UI no depende de ningún campo:
+// el éxito lo dice el 2xx y el texto del diálogo lo arma el front.
+// `message` se tipa opcional por si el backend manda uno.
+export interface ChangeUserPasswordResult {
+  message?: string;
+}
+
+// verifyUserEmail = verificarCorreoDelUsuario: marca el correo del
+// usuario como verificado sin que él abra el enlace (solo ADMIN).
+// Sirve cuando el correo de verificación nunca llegó.
+export const verifyUserEmail = async (
+  userId: string,
+): Promise<VerifiedUserResult> => {
+  const { data } = await apiClient.post<VerifiedUserResult>(
+    `/auth/admin/users/${userId}/verify-email`,
+  );
+  return data;
+};
+
+// changeUserPassword = cambiarContrasenaDelUsuario: el ADMIN pone una
+// contraseña nueva a otro usuario (solo ADMIN). No se manda la
+// contraseña anterior (el ADMIN no la sabe) y no hay cambio
+// obligatorio: el usuario entra con esta y la cambia cuando quiera
+// desde su perfil.
+export const changeUserPassword = async (
+  userId: string,
+  newPassword: string,
+): Promise<ChangeUserPasswordResult> => {
+  const { data } = await apiClient.patch<ChangeUserPasswordResult>(
+    `/auth/admin/users/${userId}/password`,
+    { newPassword },
+  );
   return data;
 };

@@ -1,4 +1,4 @@
-import { apiClient } from "../../lib/apli-client";
+import { apiClient } from "../../lib/api-client";
 import { unwrapPage, type Page } from "../../lib/format";
 import type { CustomerFilters, PublicCustomer } from "./customer.types";
 

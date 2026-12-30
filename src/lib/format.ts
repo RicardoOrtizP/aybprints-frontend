@@ -98,3 +98,8 @@ export const getInitials = (fullName?: string | null): string => {
     .map((word) => word[0]?.toUpperCase() ?? "")
     .join("");
 };
+
+export const formatDateOnly = (value: string): string => {
+  const [year, month, day] = value.slice(0, 10).split("-");
+  return `${day}/${month}/${year}`;
+};

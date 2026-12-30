@@ -8,50 +8,29 @@ import {
 } from "../types";
 import type { EditOrderFormValues, NewOrderFormValues } from "../schemas";
 import type { OrderSummary } from "../lib/order-totals";
-import { getApiErrorMessage, getApiFieldErrors } from "../../../lib/api-error";
+import {
+  getApiErrorMessage,
+  getApiFieldErrors,
+  showApiSuccess,
+} from "../../../lib/api-error";
 import { DialogModal } from "../../../components/ui/DialogModal";
 import { Button } from "@heroui/react";
 import { EditOrderForm } from "./EditOrderForm";
-import { formatDate, formatMoney, pesosToCents } from "../../../lib/format";
+import {
+  formatDate,
+  formatDateOnly,
+  formatMoney,
+  pesosToCents,
+} from "../../../lib/format";
 import { ConfirmDialog } from "../../../components/ui/ConfirmDialog";
 import { useOrderUiStore } from "../store";
-
-// buildUpdateOrderInput = construirDatosDeActualizacion
-export const buildUpdateOrderInput = (
-  values: EditOrderFormValues,
-  summary: OrderSummary,
-): UpdateOrderInput => ({
-  items: values.items.map((it) => {
-    const name = it.name.trim();
-    return {
-      // baseType = tipoBase: texto corto (máx. 80 en el backend del
-      // workspace, 150 en dev-backend-taller): el nombre recortado a 80
-      // pasa en ambos; el nombre completo sobrevive en `name`.
-      baseType: name.slice(0, 80),
-      name,
-      description: it.description?.trim() || undefined,
-      quantity: it.quantity,
-      size: it.size?.trim() || undefined,
-      material: it.material?.trim() || undefined,
-      color: it.color?.trim() || undefined,
-      //   technique: it.technique?.trim() || undefined,
-      productId: it.productId || undefined,
-      unitPriceCents: pesosToCents(it.unitPricePesos),
-    };
-  }),
-  discountType: values.discountType,
-  // Porcentaje solo si el descuento es PORCENTAJE; monto en centavos
-  // (ya calculado en el resumen) solo si hay descuento.
-  discountPercent:
-    values.discountType === "PORCENTAJE" ? values.discountValue : undefined,
-  discountCents:
-    values.discountType !== "SIN_DESCUENTO" ? summary.discountCents : undefined,
-  notes: values.notes?.trim() || undefined,
-  expectedDeliveryDate: values.expectedDeliveryDate,
-});
+import { buildUpdateOrderInput } from "../lib/build-update-order.input";
+import { useOrder } from "../queries";
+import { Loader } from "../../../components/ui/PageLoader";
+import { showStockShortagesWarning } from "../../notifications/stock-shortage-toast";
 
 interface EditOrderModalProps {
-  order: Order;
+  orderId: string;
   onClose: () => void;
 }
 interface PendingReview {
@@ -59,8 +38,10 @@ interface PendingReview {
   summary: OrderSummary;
 }
 
-export const EditOrderModal = ({ order, onClose }: EditOrderModalProps) => {
+export const EditOrderModal = ({ orderId, onClose }: EditOrderModalProps) => {
   const updateOrder = useUpdateOrder();
+
+  const { data: order, isPending, isError, refetch } = useOrder(orderId);
 
   // Paso 2: lo que se va a confirmar (null = sin confirmación abierta).
   const [pendingReview, setPendingReview] = useState<PendingReview | null>(
@@ -70,31 +51,12 @@ export const EditOrderModal = ({ order, onClose }: EditOrderModalProps) => {
   const [updatedOrder, setUpdatedOrder] = useState<Order | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // handleReview = alEnviarElFormulario: construye el input y guarda.
-  // Al éxito cierra el modal; al error muestra el diálogo de error y el
-  // formulario queda montado detrás con los valores intactos.
-  // const handleReview = (values: EditOrderFormValues, summary: OrderSummary) => {
-  //   const input = buildUpdateOrderInput(values, summary);
-  //   updateOrder.mutate(
-  //     { id: order.id, input },
-  //     {
-  //       onSuccess: () => onClose(),
-  //       onError: (error) => {
-  //         setErrorMessage(
-  //           Object.values(getApiFieldErrors(error))[0] ??
-  //             getApiErrorMessage(error),
-  //         );
-  //       },
-  //     },
-  //   );
-  // };
-
   const handleReview = (values: EditOrderFormValues, summary: OrderSummary) => {
     setPendingReview({ values, summary });
   };
 
   const confirmUpdate = () => {
-    if (!pendingReview) return;
+    if (!pendingReview || !order) return;
     const input = buildUpdateOrderInput(
       pendingReview.values,
       pendingReview.summary,
@@ -103,10 +65,16 @@ export const EditOrderModal = ({ order, onClose }: EditOrderModalProps) => {
       { id: order.id, input },
       {
         onSuccess: (order) => {
-          setPendingReview(null);
-          setUpdatedOrder(order);
-          setOrderSelected(null);
-          setOrderAction("");
+          showStockShortagesWarning(order.stockShortages, order.folio);
+          showApiSuccess(
+            "Pedido modificado",
+            `Pedido ${order.folio} modificado exitosamente.`,
+          );
+          onClose();
+          // setPendingReview(null);
+          // setUpdatedOrder(order);
+          // setOrderSelected(null);
+          // setOrderAction("");
         },
         onError: (error) => {
           setPendingReview(null);
@@ -142,58 +110,117 @@ export const EditOrderModal = ({ order, onClose }: EditOrderModalProps) => {
             onClose();
           }
         }}
-        title={`Editar pedido ${order.folio}`}
+        title={order ? `Editar pedido ${order.folio}` : "Editar pedido"}
         description={``}
         size="lg"
         maxWidthClass="max-w-4xl!"
         isDismissable={!updateOrder.isPending && errorMessage === null}
       >
-        <EditOrderForm
-          order={order}
-          onClose={() => {
-            closeAll();
-            onClose();
-          }}
-          onReview={handleReview}
-        />
+        {isPending && (
+          <Loader
+            title="Cargando pedido..."
+            description="Trayendo sus artículos y su configuración."
+          />
+        )}
+        {isError && (
+          <div className="flex flex-col items-start gap-3 py-6">
+            <p className="text-sm text-danger">
+              No se pudo cargar el pedido. Revisa tu conexión e inténtalo de
+              nuevo.
+            </p>
+            <div className="flex gap-2">
+              <Button variant="primary" onPress={() => refetch()}>
+                Reintentar
+              </Button>
+              <Button
+                variant="secondary"
+                onPress={() => {
+                  closeAll();
+                  onClose();
+                }}
+              >
+                Cerrar
+              </Button>
+            </div>
+          </div>
+        )}
+        {order && (
+          <EditOrderForm
+            order={order}
+            onClose={() => {
+              closeAll();
+              onClose();
+            }}
+            onReview={handleReview}
+          />
+        )}
       </DialogModal>
 
       <ConfirmDialog
-        isOpen={pendingReview !== null}
+        isOpen={pendingReview !== null && order !== undefined}
         onOpenChange={(open) => {
           if (!open) setPendingReview(null);
         }}
         title="¿Editar la orden?"
         description={
-          reviewValues && reviewSummary ? (
-            <span className="flex flex-col gap-1 text-left">
+          reviewValues && reviewSummary && order ? (
+            <span className="flex flex-col gap-2 text-left">
               <span>
+                Folio <strong>{order.folio}</strong> ·{" "}
+                {ORDER_STATUS_LABELS[order.status]}
+                <br />
                 Cliente: <strong>{order.customer.name}</strong> (
                 {order.customer.phone})
-              </span>
-              <span>
-                {reviewValues.items.length} artículo
-                {reviewValues.items.length === 1 ? "" : "s"} —{" "}
-                {reviewValues.items
-                  .map((it) => `${it.quantity} × ${it.name}`)
-                  .join(", ")}
-              </span>
-              <span>
+                <br />
                 Fecha de entrega:{" "}
-                {formatDate(reviewValues.expectedDeliveryDate)}
-              </span>
-              <span>Subtotal: {formatMoney(reviewSummary.subtotalCents)}</span>
-              <span>
-                Descuento: − {formatMoney(reviewSummary.discountCents)}
-              </span>
-              <span>IVA 16%: {formatMoney(reviewSummary.ivaCents)}</span>
-              <span>
-                Total: <strong>{formatMoney(reviewSummary.totalCents)}</strong>
-              </span>
-              <span>Anticipo: {formatMoney(reviewSummary.depositCents)}</span>
-              <span>Saldo: {formatMoney(reviewSummary.balanceCents)}</span>
-              <span>
+                <strong>
+                  {formatDateOnly(reviewValues.expectedDeliveryDate)}
+                </strong>
+                <br />
                 Tipo de pago: {PAYMENT_TYPE_LABELS[order.paymentType]}
+              </span>
+
+              <span className="border-t pt-2">
+                <strong>Artículos ({reviewValues.items.length})</strong>
+                {reviewValues.items.map((it, index) => (
+                  <span key={index} className="block">
+                    {it.quantity} × {it.name}
+                    {it.size ? ` · ${it.size}` : ""}
+                    {it.material ? ` · ${it.material}` : ""}
+                    {it.color ? ` · ${it.color}` : ""} —{" "}
+                    {formatMoney(Math.round(it.unitPricePesos * 100))} c/u
+                  </span>
+                ))}
+              </span>
+
+              <span className="border-t pt-2">
+                Subtotal: {formatMoney(reviewSummary.subtotalCents)}
+                <br />
+                Descuento: − {formatMoney(reviewSummary.discountCents)}
+                <br />
+                IVA 16%: {formatMoney(reviewSummary.ivaCents)}
+                <br />
+                Total: <strong>{formatMoney(reviewSummary.totalCents)}</strong>
+                {reviewSummary.totalCents !== order.totalCents && (
+                  <> (antes {formatMoney(order.totalCents)})</>
+                )}
+              </span>
+
+              <span className="border-t pt-2">
+                {reviewValues.needsInvoice ? (
+                  <>
+                    <strong>Facturación</strong>
+                    <br />
+                    {reviewValues.billingRazonSocial ||
+                      "Sin razón social"} ·{" "}
+                    {reviewValues.billingRfc || "Sin RFC"}
+                    <br />
+                    Régimen: {reviewValues.billingRegimenFiscal || "—"} · Uso
+                    CFDI: {reviewValues.billingUsoCfdi || "—"}
+                  </>
+                ) : (
+                  "Sin facturación"
+                )}
               </span>
             </span>
           ) : undefined

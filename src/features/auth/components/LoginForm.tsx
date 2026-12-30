@@ -33,10 +33,10 @@ export const LoginForm = () => {
     <div className="relative">
       <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-5">
         <div>
-          <h2 className="text-2xl font-bold text-slate-900">
+          <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-200">
             Bienvenido de nuevo
           </h2>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-300">
             Ingresa con tu correo y contraseña para continuar.
           </p>
         </div>
@@ -76,7 +76,7 @@ export const LoginForm = () => {
           {login.isPending ? "Entrando..." : "Iniciar sesión"}
         </Button>
 
-        <p className="text-center text-sm text-slate-500">
+        <p className="text-center text-sm text-slate-500 dark:text-slate-200">
           ¿No tienes cuenta?{" "}
           <Link to="/register" color="primary" className="font-semibold">
             Crear cuenta

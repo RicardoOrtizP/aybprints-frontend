@@ -4,16 +4,29 @@ import type {
   UseFieldArrayRemove,
   UseFormSetValue,
 } from "react-hook-form";
-import type { OrderItemFormValues } from "../schemas";
-import type { Product } from "../../inventory/types";
-import { Button, Card } from "@heroui/react";
-import { Plus, Trash2 } from "lucide-react";
+import type {
+  OrderItemConfigurationFormValues,
+  OrderItemExtraFormValues,
+  OrderItemFormValues,
+} from "../schemas";
+import type { Product, ProductSummary } from "../../inventory/types";
+import { Button } from "@heroui/react";
+import { Plus } from "lucide-react";
 import { centsToPesos, formatMoney, pesosToCents } from "../../../lib/format";
-import { FormField, FormSelect } from "../../../components/ui/FormField";
+import { OrderItemRow } from "./OrderItemRow";
 
 // forma minima del formulario solo el campo items
 type ItemsForm = { items: OrderItemFormValues[] };
 
+// WatchedOrderItem - articulo observado con useWatch, react-hook-form
+// devuelve parciales profundos (cada campo opcional, incluidos los
+// anidados de configuracion/extras)
+export type WatchedOrderItem = Partial<
+  Omit<OrderItemFormValues, "configuration" | "extras">
+> & {
+  configuration?: Partial<OrderItemConfigurationFormValues>[];
+  extras?: Partial<OrderItemExtraFormValues>[];
+};
 // tform tipo del formuario que usa esta seccion
 interface Props<TForm extends ItemsForm> {
   control: Control<TForm>;
@@ -21,8 +34,8 @@ interface Props<TForm extends ItemsForm> {
   fields: { id: string }[];
   append: (item: OrderItemFormValues) => void;
   remove: UseFieldArrayRemove;
-  products: Product[];
-  watchedItems: Partial<OrderItemFormValues>[];
+  products: ProductSummary[];
+  watchedItems: WatchedOrderItem[];
   setValue: UseFormSetValue<TForm>;
 }
 
@@ -34,8 +47,82 @@ export const emptyOrderItem: OrderItemFormValues = {
   material: "",
   color: "",
   productId: "",
+  variantId: "",
+  configuration: [],
+  extras: [],
+  variantRequired: false,
+  requiredGroupIds: [],
+  textGroupIds: [],
   unitPricePesos: 0,
 };
+
+// computeCatalogUnitPricePesos = precio por pieza en vista previa:
+// base del producto + deltas de las opciones elegidas + costo de extras.
+// Es SOLO vista previa: el servidor recalcula el precio autoritativo.
+export const computeCatalogUnitPricePesos = (
+  product: Product | undefined,
+  configuration: OrderItemConfigurationFormValues[] | undefined,
+  extras: OrderItemExtraFormValues[] | undefined,
+): number => {
+  if (!product) return 0;
+  const base = centsToPesos(product.priceCents);
+  const optionsDelta = (configuration ?? []).reduce((acc, entry) => {
+    const group = product.optionGroups.find((g) => g.id === entry.groupId);
+    const option = group?.options.find((o) => o.id === entry.optionId);
+    return acc + centsToPesos(option?.priceDeltaCents ?? 0);
+  }, 0);
+  const extrasCost = (extras ?? []).reduce(
+    (acc, e) => acc + (e.costPesos ?? 0),
+    0,
+  );
+  return base + optionsDelta + extrasCost;
+};
+// missingConfigurationMessages = qué falta para completar la
+// configuración de un artículo de catálogo (variante, grupos
+// obligatorios, texto de opciones TEXT). Se muestra en rojo en la fila;
+// zod bloquea el envío con los mismos criterios (ver schemas.ts).
+export const missingConfigurationMessages = (
+  product: Product | undefined,
+  item: WatchedOrderItem,
+): string[] => {
+  if (!product) return [];
+  const missing: string[] = [];
+  if (product.variants.length > 0 && !item.variantId) {
+    missing.push("Elige la variante (color, talla...)");
+  }
+  for (const group of product.optionGroups) {
+    if (!group.required) continue;
+    const chosen = (item.configuration ?? []).some(
+      (c) => c.groupId === group.id,
+    );
+    if (!chosen) missing.push(`Falta elegir "${group.name}" (obligatorio)`);
+  }
+  for (const entry of item.configuration ?? []) {
+    const group = product.optionGroups.find((g) => g.id === entry.groupId);
+    if (group?.type === "TEXT" && !entry.text?.trim()) {
+      missing.push(`Escribe el texto de "${group.name}"`);
+    }
+  }
+  return missing;
+};
+
+export interface RowProps {
+  control: Control<ItemsForm>;
+  setValue: UseFormSetValue<ItemsForm>;
+  index: number;
+  fieldId: string;
+  products: ProductSummary[];
+  item: WatchedOrderItem;
+  itemError:
+    | {
+        message?: string;
+        variantId?: { message?: string };
+        configuration?: { message?: string };
+      }
+    | undefined;
+  canRemove: boolean;
+  onRemove: () => void;
+}
 
 export const OrderItemsSection = <TForm extends ItemsForm>({
   control,
@@ -61,7 +148,9 @@ export const OrderItemsSection = <TForm extends ItemsForm>({
         <Button
           size="sm"
           variant="secondary"
-          onPress={() => append({ ...emptyOrderItem })}
+          onPress={() =>
+            append({ ...emptyOrderItem, configuration: [], extras: [] })
+          }
         >
           <Plus size={16} /> Agregar artículo
         </Button>
@@ -71,137 +160,32 @@ export const OrderItemsSection = <TForm extends ItemsForm>({
           <p className="text-sm text-red-600">{itemsErrorMessage}</p>
         )}
         {fields.map((item, index) => {
-          // Subtotal de la línea en vivo: cantidad × costo unitario.
-          const lineSubtotal =
-            (watchedItems[index]?.unitPricePesos ?? 0) *
-            (watchedItems[index]?.quantity ?? 0);
-          const selectedProduct = products.find(
-            (p) => p.id === watchedItems[index]?.productId,
-          );
-          const fieldPath = <K extends keyof OrderItemFormValues>(name: K) =>
-            `items.${index}.${name}` as `items.${number}.${K}`;
+          // Errores zod de esta fila (variante / configuration)
+          const itemError = (
+            errors.items as unknown as
+              | {
+                  [key: number]: {
+                    message?: string;
+                    variantId?: { message?: string };
+                    configuration?: { message?: string };
+                  };
+                }
+              | undefined
+          )?.[index];
+
           return (
-            <div
+            <OrderItemRow
               key={item.id}
-              className="flex flex-col gap-3 rounded-xl border border-zinc-200 dark:bg-zinc-900/50 dark:border-zinc-900 p-4"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold">
-                  Artículo {index + 1}
-                </span>
-                <Button
-                  isIconOnly
-                  size="sm"
-                  variant="ghost"
-                  aria-label="Quitar artículo"
-                  isDisabled={fields.length <= 1}
-                  onPress={() => remove(index)}
-                >
-                  <Trash2 size={16} />
-                </Button>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {/* <FormSelect
-                  control={itemsControl}
-                  name={fieldPath("productId")}
-                  label="Producto del catálogo (opcional)"
-                  placeholder="Artículo desde cero"
-                  options={products.map((p) => ({
-                    value: p.id,
-                    label: `${p.name} — ${formatMoney(p.priceCents)} (stock: ${p.stock})`,
-                  }))}
-                  onChange={(id) => {
-                    const product = products.find((p) => p.id === id);
-                    if (product) {
-                      itemsSetValue(fieldPath("name"), product.name, {
-                        shouldValidate: true,
-                      });
-                      itemsSetValue(
-                        fieldPath("unitPricePesos"),
-                        centsToPesos(product.priceCents),
-                        {
-                          shouldValidate: true,
-                        },
-                      );
-                    }
-                  }}
-                /> */}
-                <FormField
-                  control={itemsControl}
-                  name={fieldPath("name")}
-                  label="Nombre del artículo"
-                  placeholder="Ej. Termo personalizado"
-                  isRequired
-                />
-                <FormField
-                  control={itemsControl}
-                  name={fieldPath("material")}
-                  isRequired
-                  label="Material"
-                  placeholder="Ej. Acero inoxidable"
-                />
-              </div>
-              {selectedProduct && (
-                <p className="text-xs text-slate-500">
-                  Producto base: {selectedProduct.name} — stock disponible:{" "}
-                  {selectedProduct.stock}. Al confirmar la orden se descuentan
-                  las unidades asignadas.
-                </p>
-              )}
-              <div className="grid gap-3 sm:grid-cols-2">
-                <FormField
-                  control={itemsControl}
-                  name={fieldPath("size")}
-                  isRequired
-                  label="Medidas / talla"
-                  placeholder="Ej. 20x20 cm / M"
-                />
-                <FormField
-                  control={itemsControl}
-                  name={fieldPath("color")}
-                  isRequired
-                  label="Color"
-                  placeholder="Ej. Negro"
-                />
-              </div>
-              <FormField
-                control={itemsControl}
-                name={fieldPath("description")}
-                label="Descripción o especificaciones"
-                type="textarea"
-                isRequired
-                rows={2}
-              />
-              <div className="grid gap-3 sm:grid-cols-3">
-                {/* Sin min: el zod min(1) debe poder mostrar su error en
-                    español; con minValue el NumberField rechazaría el 0. */}
-                <FormField
-                  control={itemsControl}
-                  name={fieldPath("quantity")}
-                  label="Cantidad"
-                  type="number"
-                  step={1}
-                  isRequired
-                />
-                <FormField
-                  control={itemsControl}
-                  name={fieldPath("unitPricePesos")}
-                  label="Costo unitario ($)"
-                  type="number"
-                  step={0.01}
-                  decimals={2}
-                  isRequired
-                />
-                <div className="flex flex-col justify-end pb-1">
-                  <span className="text-xs text-slate-500">
-                    Subtotal del artículo
-                  </span>
-                  <span className="font-semibold">
-                    {formatMoney(pesosToCents(lineSubtotal))}
-                  </span>
-                </div>
-              </div>
-            </div>
+              control={itemsControl}
+              setValue={itemsSetValue}
+              index={index}
+              fieldId={item.id}
+              products={products}
+              item={watchedItems[index] ?? {}}
+              itemError={itemError}
+              canRemove={fields.length > 1}
+              onRemove={() => remove(index)}
+            />
           );
         })}
       </div>

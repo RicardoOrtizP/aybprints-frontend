@@ -21,7 +21,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { formatDate, formatMoney } from "../../../lib/format";
-import type { Credit, CreditByCustomer, CustomerGroup } from "../types";
+import type { Credit, CreditByCustomer } from "../types";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { motion } from "framer-motion";
 import { fadeUpItem, staggerContainer } from "../../cash/pages/CashPage";
@@ -32,6 +32,8 @@ import {
 } from "../../../components/ui/DataTable";
 import { CreditDetailDialog } from "../components/CreditDetailDialog";
 import { ActionMenu } from "../../../components/ui/ActionMenu";
+import { DEFAULT_CREDITS_SORT } from "../sort-filters";
+import { CreditsSortFilters } from "../components/CreditSortFilter";
 
 // Creditos o clientes por pagina
 const PAGE_SIZE = 10;
@@ -64,7 +66,6 @@ const paidPercent = (totalCents: number, paidCents: number): number =>
   totalCents > 0 ? Math.round((paidCents / totalCents) * 100) : 0;
 
 export const CreditsPage = () => {
-  // Dentro del componente, junto a los demás useState:
   const [detailCreditId, setDetailCreditId] = useState<string | null>(null);
 
   const [grouping, setGrouping] = useState<Grouping>("individual");
@@ -72,23 +73,26 @@ export const CreditsPage = () => {
   const [status, setStatus] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  // sort = orden y rango de fechas: fecha de creación ↓ por defecto,
+  // sin fechas (opcionales).
+  const [sort, setSort] = useState(DEFAULT_CREDITS_SORT);
 
   const searchDebounced = useDebounceValue(search);
-  //   const { data, isLoading, isError } = useCredits(status, searchDebounced);
-  const groupedQuery = useCreditsByCustomer(
+  const filters = {
     status,
-    searchDebounced,
+    search: searchDebounced,
     page,
-    PAGE_SIZE,
+    limit: PAGE_SIZE,
+    sortBy: sort.sortBy,
+    sortOrder: sort.sortOrder,
+    from: sort.from,
+    to: sort.to,
+  };
+  const groupedQuery = useCreditsByCustomer(
+    filters,
     grouping === "by-customer",
   );
-  const individualQuery = useCredits(
-    status,
-    searchDebounced,
-    page,
-    PAGE_SIZE,
-    grouping === "individual",
-  );
+  const individualQuery = useCredits(filters, grouping === "individual");
   const activeQuery =
     grouping === "by-customer" ? groupedQuery : individualQuery;
   const { isLoading, isError } = activeQuery;
@@ -398,7 +402,7 @@ export const CreditsPage = () => {
           ]}
         />
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-end gap-2">
           <Input
             placeholder="Buscar cliente por nombre o teléfono..."
             value={search}
@@ -422,8 +426,6 @@ export const CreditsPage = () => {
             </Select.Trigger>
             <Select.Popover>
               <ListBox>
-                {/* Un solo map: un SelectItem estatico + un map devolvia Element[]
-                y HeroUI lo rechazaba como hijo del Select. */}
                 {[
                   { value: "ALL", label: "Todos los estatus" },
                   ...Object.entries(CREDIT_STATUS_LABELS).map(
@@ -444,6 +446,14 @@ export const CreditsPage = () => {
               </ListBox>
             </Select.Popover>
           </Select.Root>
+          {/* Orden por fecha/cliente + rango de fechas opcional. */}
+          <CreditsSortFilters
+            value={sort}
+            onChange={(next) => {
+              setSort(next);
+              setPage(1);
+            }}
+          />
         </div>
 
         {/* Toggles: agrupación (por cliente / individual) y vista (tarjetas / tabla). */}
@@ -498,9 +508,6 @@ export const CreditsPage = () => {
           </div>
         </div>
 
-        {/* Vista TABLA: una fila por cliente o por crédito, según la agrupación.
-            Dos DataTable separados (no uno con ternarios): el genérico infiere
-            el tipo de fila de las columnas y mezclarlos no compila. */}
         {view === "table" && grouping === "by-customer" && (
           <DataTable
             columns={groupColumns}
@@ -540,7 +547,6 @@ export const CreditsPage = () => {
           />
         )}
 
-        {/* Vista TARJETAS: esqueleto de carga (imita las tarjetas, 3 columnas). */}
         {view === "grid" && isLoading && (
           <div
             className="grid gap-3 lg:grid-cols-2"
@@ -583,7 +589,6 @@ export const CreditsPage = () => {
             />
           )}
 
-        {/* Vista TARJETAS, agrupada por cliente. */}
         {view === "grid" &&
           !isLoading &&
           !isError &&
@@ -702,7 +707,6 @@ export const CreditsPage = () => {
             </motion.div>
           )}
 
-        {/* Vista TARJETAS, individual: una tarjeta por crédito (pedido). */}
         {view === "grid" &&
           !isLoading &&
           !isError &&
@@ -799,7 +803,6 @@ export const CreditsPage = () => {
                           color={c.overdue ? "danger" : "success"}
                           value={pct}
                         >
-                          {/* <Label>Loading</Label> */}
                           <Label>Progreso del crédito</Label>
                           <ProgressBar.Output className="dark:text-slate-300 text-zinc-800" />
                           <ProgressBar.Track>
@@ -819,7 +822,6 @@ export const CreditsPage = () => {
             </motion.div>
           )}
 
-        {/* Paginador del grid (la tabla trae el suyo dentro del DataTable). */}
         {view === "grid" && !isLoading && !isError && totalPages > 1 && (
           <div className="flex items-center justify-center gap-3">
             <Button isDisabled={page <= 1} onPress={() => setPage(page - 1)}>

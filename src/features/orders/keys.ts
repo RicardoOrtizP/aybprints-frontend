@@ -19,3 +19,13 @@ export const orderKeys = {
   customerSearch: (search: string) =>
     [...orderKeys.customers(), "search", search] as const,
 };
+
+export const orderPaymentKeys = {
+  all: ["orders", "payments"] as const,
+  history: (orderId: string) => [...orderPaymentKeys.all, orderId] as const,
+};
+
+export const orderPaymentsKeys = {
+  all: ["order-payments"] as const,
+  history: (orderId: string) => [...orderPaymentsKeys.all, orderId] as const,
+};

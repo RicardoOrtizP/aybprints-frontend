@@ -1,4 +1,4 @@
-import { apiClient } from "../../../lib/apli-client";
+import { apiClient } from "../../../lib/api-client";
 import type {
   ForgotPasswordResponse,
   LoginInput,

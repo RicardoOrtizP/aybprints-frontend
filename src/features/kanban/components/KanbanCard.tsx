@@ -5,6 +5,7 @@ import {
   Calendar,
   EllipsisVertical,
   GripVertical,
+  HandCoins,
   Info,
   MenuIcon,
   PackageCheck,
@@ -62,13 +63,15 @@ export const KanbanCard = ({ order, index, onMove }: KanbanCardProps) => {
                 ref={handleRef}
                 data-drag-handle
                 title="Arrastrar para mover"
-                className="cursor-grab text-muted active:cursor-grabbing"
+                className="flex cursor-grab active:cursor-grabbing"
               >
-                <GripVertical size={14} />
+                <div className="cursor-grab text-muted active:cursor-grabbing">
+                  <GripVertical size={14} />
+                </div>
+                <span className="text-[11px] font-semibold tracking-tight text-slate-500 dark:text-zinc-300">
+                  {order.folio}
+                </span>
               </div>
-              <span className="text-[11px] font-semibold tracking-tight text-slate-500 dark:text-zinc-300">
-                {order.folio}
-              </span>
               <span className="ml-auto text-sm font-bold">
                 <ActionMenu
                   trigger={
@@ -108,6 +111,18 @@ export const KanbanCard = ({ order, index, onMove }: KanbanCardProps) => {
                             setOrderSelected(order);
                             // setActionSelected("edit");
                             // setOrderSelected(o);
+                          },
+                        },
+                        {
+                          id: `o-${order.id}-pay`,
+                          label: "Registrar abono",
+                          description:
+                            "Registrar abono a la orden, no aplica a creditos.",
+                          icon: HandCoins,
+                          isDisabled: order.paymentType === "CREDITO",
+                          onSelect: () => {
+                            setOrderAction("PAY");
+                            setOrderSelected(order);
                           },
                         },
                         {
@@ -176,7 +191,7 @@ export const KanbanCard = ({ order, index, onMove }: KanbanCardProps) => {
               {/* Indicador de retraso */}
               {overdue && (
                 <div className="inline-flex items-center gap-1 h-5 px-2 rounded-full bg-red-50 dark:bg-red-400/15 border border-red-200 dark:border-red-500/50 dark:text-red-400/90 text-red-600 text-[11px] font-semibold leading-none cursor-pointer">
-                  Retrasda
+                  Retrasada
                 </div>
               )}
             </div>

@@ -65,7 +65,7 @@ export const CustomerSection = ({
       )}
       {/*Si el telefono ya existe, opcion de usar los datos guardados */}
       {phoneState === "found" && foundCustomer && (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-green-300 bg-green-50 p-3 text-sm">
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-green-300 dark:border-green-400 bg-green-50 dark:bg-green-400/30 p-3 text-sm text-zinc-900 dark:text-slate-300">
           <span>
             Cliente encontrado: <strong>{foundCustomer.name}</strong> (
             {foundCustomer.phone})

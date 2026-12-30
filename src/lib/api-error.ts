@@ -1,5 +1,6 @@
 import axios from "axios";
 import { sileo } from "sileo";
+import { toast } from "@heroui/react";
 
 type ApiErrorBody = {
   message?: unknown;
@@ -114,4 +115,24 @@ export const showApiError = (error: unknown, title: string): void => {
 /**Toas de exito, para que las mutaciones no importen `sileo` directamente */
 export const showApiSuccess = (title: string, description?: string): void => {
   sileo.success({ title, description });
+};
+
+// toastSpy = espía de toasts para las pruebas del sandbox: registra qué
+// toasts se pidieron (tipo, título y descripción) sin necesitar el
+// <Toast.Provider /> montado.
+export const toastSpy = {
+  calls: [] as {
+    kind: "success" | "warning";
+    title: string;
+    description?: string;
+  }[],
+  reset() {
+    this.calls = [];
+  },
+};
+
+/** Toast de aviso (ámbar): algo salió bien pero hay algo que atender. */
+export const showApiWarning = (title: string, description?: string): void => {
+  toastSpy.calls.push({ kind: "warning", title, description });
+  toast.warning(title, { description });
 };

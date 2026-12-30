@@ -1,5 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { Order, OrderStatus, UpdateOrderInput } from "./types";
+import type {
+  CreateOrderInput,
+  Order,
+  OrderStatus,
+  UpdateOrderInput,
+  UpdateOrderStatusInput,
+} from "./types";
 import { type Page } from "../../lib/format";
 import { orderKeys } from "./keys";
 import { showApiError, showApiSuccess } from "../../lib/api-error";
@@ -10,6 +16,8 @@ import {
   updateOrderStatus,
 } from "./api";
 import { cashKeys } from "../cash/keys";
+import { notificationKeys } from "../notifications/keys";
+import { creditKeys } from "../credits/keys";
 
 const patchOrderInPages = (
   queryClient: ReturnType<typeof useQueryClient>,
@@ -49,11 +57,20 @@ const patchOrderInPages = (
 export const useCreateOrder = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: createOrder,
-    onSuccess: (order) => {
+    mutationFn: (input: CreateOrderInput) => createOrder(input),
+    onSuccess: (order, input) => {
       queryClient.invalidateQueries({ queryKey: orderKeys.lists() });
       queryClient.invalidateQueries({ queryKey: orderKeys.customers() });
-
+      queryClient.invalidateQueries({ queryKey: creditKeys.all });
+      // Si faltó stock, el backend creó notificaciones persistentes:
+      // refrescar la campana (el socket también avisa, pero así no
+      // depende de que la conexión esté viva).
+      if (order.stockShortages?.length) {
+        queryClient.invalidateQueries({ queryKey: notificationKeys.stock() });
+      }
+      // El anticipo en EFECTIVO entra a caja como INGRESO (el backend lo
+      // registra solo): sin esto, la página de Caja no muestra el
+      // anticipo hasta que vence el staleTime (60 s) o se recarga.
       if (order.paymentType === "EFECTIVO" && order.depositCents > 0) {
         queryClient.invalidateQueries({ queryKey: cashKeys.all });
       }
@@ -68,51 +85,34 @@ export const useCreateOrder = () => {
 export const useUpdateOrderStatus = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({
-      id,
-      status,
-      collectBalance,
-    }: {
-      id: string;
-      status: OrderStatus;
-      collectBalance?: boolean;
-    }) => updateOrderStatus(id, status, collectBalance),
+    mutationFn: (input: UpdateOrderStatusInput) => updateOrderStatus(input),
     onMutate: async ({ id, status }) => {
       await queryClient.cancelQueries({ queryKey: orderKeys.lists() });
-      await queryClient.cancelQueries({
-        queryKey: [...orderKeys.all, "history"],
-      });
       const previousLists = queryClient.getQueriesData<Page<Order>>({
         queryKey: orderKeys.lists(),
       });
-      const previousDetail = queryClient.getQueryData<Order>(
-        orderKeys.detail(id),
+      queryClient.setQueriesData<Page<Order>>(
+        { queryKey: orderKeys.lists() },
+        (page) =>
+          page
+            ? {
+                ...page,
+                data: page.data.map((order) =>
+                  order.id === id ? { ...order, status } : order,
+                ),
+              }
+            : page,
       );
-      patchOrderInPages(queryClient, id, { status });
-      return { previousLists, previousDetail };
+      return { previousLists };
     },
-    onError: (err, { id }, context) => {
-      context?.previousLists?.forEach(([key, data]) => {
-        queryClient.setQueryData(key, data);
+    onError: (_error, _input, context) => {
+      context?.previousLists.forEach(([queryKey, page]) => {
+        queryClient.setQueryData(queryKey, page);
       });
-      if (context?.previousDetail) {
-        queryClient.setQueryData(orderKeys.detail(id), context.previousDetail);
-      }
-      showApiError(err, "No se pudo cambiar el estatus");
     },
-    // Confirmación al cambiar el estatus: antes el cambio era silencioso
-    // (el Kanban se movía pero nada lo confirmaba). Quien entrega no recibe
-    // el toast del socket, así que este es su aviso.
-    onSuccess: (order, { status }) => {
-      showApiSuccess(
-        status === "ENTREGADO" ? "Pedido entregado" : "Estatus actualizado",
-        `Folio ${order.folio}`,
-      );
-    },
-    onSettled: (_data, _err, { id, status, collectBalance }) => {
+    onSuccess: (_order, input) => {
       queryClient.invalidateQueries({ queryKey: orderKeys.lists() });
-      queryClient.invalidateQueries({ queryKey: orderKeys.detail(id) });
-      if (status === "ENTREGADO" && collectBalance) {
+      if (input.status === "ENTREGADO" && input.collectBalance) {
         queryClient.invalidateQueries({ queryKey: cashKeys.all });
       }
     },
@@ -127,14 +127,18 @@ export const useUpdateOrder = () => {
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: UpdateOrderInput }) =>
       updateOrder(id, input),
-    onSuccess: (order) => {
-      queryClient.setQueryData(orderKeys.detail(order.id), order);
+    onSuccess: (order, { id, input }) => {
+      // Igual que al crear: faltantes nuevos - campana al día
+      if (order.stockShortages?.length) {
+        queryClient.invalidateQueries({ queryKey: notificationKeys.stock() });
+      }
+      //queryClient.setQueryData(orderKeys.detail(order.id), order);
       queryClient.invalidateQueries({ queryKey: orderKeys.lists() });
       queryClient.invalidateQueries({
         queryKey: [...orderKeys.all, "history"],
       });
       queryClient.invalidateQueries({ queryKey: orderKeys.detail(order.id) });
-      showApiSuccess("Pedido actualizado", `Folio ${order.folio}`);
+      // showApiSuccess("Pedido actualizado", `Folio ${order.folio}`);
     },
     onError: (error) => showApiError(error, "No se pudo actualizar el pedido"),
   });

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { CASH_CLOSING_LABELS, type CashStats } from "../types";
 import { Banknote, CalendarDays, Scale, TrendingUp } from "lucide-react";
 import { formatMoney } from "../../../lib/format";
+import { IncomeByMethodBreakdown } from "./IncomeByMethodBreakdown";
 
 type KpiProps = {
   label: string;
@@ -56,6 +57,13 @@ export function CashStatsKpis({ stats }: { stats: CashStats }) {
     .filter((t) => stats.byClosingType[t] > 0)
     .map((t) => `${CASH_CLOSING_LABELS[t]}: ${stats.byClosingType[t]}`)
     .join(" · ");
+  // Desglose por método: solo se muestra cuando hay datos (algún ingreso con método). El
+  // listado del historial No trae movimientos, asi que ahí el desgloce queda en 0 y se oculta en vez de mostrar tres ceros
+  // que parecerían reales. Los KPIs de arriba no cambian: el esperado, el contado y la diferencia siguen siendo efectivo
+  const incomeByMehtodTotal =
+    stats.incomeByMethod.EFECTIVO +
+    stats.incomeByMethod.TRANSFERENCIA +
+    stats.incomeByMethod.DEPOSITO;
 
   return (
     <div className="flex flex-col gap-2">
@@ -91,6 +99,9 @@ export function CashStatsKpis({ stats }: { stats: CashStats }) {
         <p className="text-xs text-slate-500 dark:text-slate-400">
           {breakdown}
         </p>
+      )}
+      {incomeByMehtodTotal > 0 && (
+        <IncomeByMethodBreakdown incomeByMethod={stats.incomeByMethod} />
       )}
     </div>
   );

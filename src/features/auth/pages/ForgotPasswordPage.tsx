@@ -42,14 +42,14 @@ export const ForgotPasswordPage = () => {
         <div className="flex flex-col items-center gap-4 p-8 text-center">
           <MailCheck size={48} className="text-green-600" />
           <div>
-            <h2 className="text-2xl font-bold">Revisa tu correo</h2>
+            <h2 className="text-2xl font-bold">Solicitud enviada</h2>
             <p className="mt-1 text-sm text-muted">
               {requestMutation.data.message}
             </p>
             <p className="mt-2 text-sm font-semibold">{sentEmail}</p>
             <p className="mt-1 text-sm text-muted">
-              Si no ves el correo, revisa la carpeta de spam. El enlace vence en
-              1 hora.
+              Acércate con el administrador: él te generará una contraseña
+              temporal y te la pasará en persona.
             </p>
           </div>
           <Button
@@ -60,7 +60,9 @@ export const ForgotPasswordPage = () => {
             className="w-full font-semibold"
             onPress={() => resendMutation.mutate(sentEmail)}
           >
-            {resendMutation.isSuccess ? "Enlace reenviado" : "Reenviar enlace"}
+            {resendMutation.isSuccess
+              ? "Solicitud reenviada"
+              : "Reenviar solicitud"}
           </Button>
           <Button variant="ghost" onPress={() => navigate("/login")}>
             Volver a iniciar sesión
@@ -76,8 +78,10 @@ export const ForgotPasswordPage = () => {
         <div>
           <h2 className="text-2xl font-bold">Recuperar contraseña</h2>
           <p className="mt-1 text-sm text-muted">
-            Escribe el correo de tu cuenta y te enviaremos un enlace para crear
-            una contraseña nueva.
+            Escribe el correo de tu cuenta y enviaremos una solicitud al
+            administrador.
+            {/* y te enviaremos un enlace para crear
+            una contraseña nueva. */}
           </p>
         </div>
         <form
@@ -106,7 +110,7 @@ export const ForgotPasswordPage = () => {
           >
             {requestMutation.isPending
               ? "Enviando..."
-              : "Enviar enlace de recuperación"}
+              : "Enviar solicitud al administrador"}
           </Button>
         </form>
         <Button variant="ghost" onPress={() => navigate("/login")}>
@@ -115,7 +119,7 @@ export const ForgotPasswordPage = () => {
         {requestMutation.isPending ? (
           <div className="absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-white/80 backdrop-blur-sm dark:bg-zinc-900/80">
             <Loader
-              title="Enviando enlace..."
+              title="Enviando solicitud..."
               description="Esto tarda solo un momento"
             />
           </div>

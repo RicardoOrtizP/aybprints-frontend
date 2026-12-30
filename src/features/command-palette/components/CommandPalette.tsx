@@ -16,6 +16,7 @@ import {
   type Command,
 } from "../types/commands";
 import { useOrderUiStore } from "../../orders/store";
+import { useAuthUser } from "../../auth/store/auth-store";
 // CommandPaletteButton - botón buscador del navbar
 // Abre la paleta al hacer clic. Debe renderizarse dentro del provedor
 // (AppLayouy lo envuelve), porque use el hook useCommandPalette
@@ -41,6 +42,7 @@ export function CommandPaletteButton() {
 }
 
 export function CommandPalette() {
+  const user = useAuthUser();
   const openNewOrder = useOrderUiStore((s) => s.openNewOrder);
   const { isOpen, close } = useCommandPalette();
   const navigate = useNavigate();
@@ -49,7 +51,15 @@ export function CommandPalette() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   // results = resultados filtrados: comandos que coinciden con la búsqueda.
-  const results = useMemo(() => filterCommands(query), [query]);
+  // const results = useMemo(() => filterCommands(query), [query]);
+  const results = useMemo(
+    () =>
+      filterCommands(query).filter(
+        (command) =>
+          !command.roles || (user && command.roles.includes(user.role)),
+      ),
+    [query, user],
+  );
 
   // Al abrir, resetea la búsqueda y el índice activo.
   useEffect(() => {

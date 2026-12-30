@@ -1,37 +1,43 @@
-// ---------------------------------------------------------------------------
-// CreditDetailDialog = Diálogo del Detalle del Crédito.
-// Muestra en un modal (NO navega a otra página): totales del crédito,
-// plan de cobro semanal (las parcialidades del backend; si no hay,
-// el plan sugerido con buildWeeklyPlan) y el registro de abonos en una
-// sección dentro del mismo diálogo (sin modal anidado: el abono se
-// despliega aquí mismo con "Registrar abono").
-// Se abre desde la lista de créditos (tarjetas y tabla) con el id del
-// crédito; el padre lo monta solo cuando hay uno elegido.
-// ---------------------------------------------------------------------------
-
-import { useMemo, useState } from "react";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { Button, Chip } from "@heroui/react";
-import { Lock, MessageCircle } from "lucide-react";
-import { DialogModal } from "../../../components/ui/DialogModal";
-import { FormField, FormSelect } from "../../../components/ui/FormField";
 import {
-  centsToPesos,
-  formatDate,
-  formatMoney,
-  pesosToCents,
-} from "../../../lib/format";
-import { useCredit, useCreditInstallments } from "../queries";
-import { useRegisterCreditPayment } from "../mutations";
-import { creditPaymentSchema, type CreditPaymentFormValues } from "../schemas";
+  Banknote,
+  CalendarDays,
+  History,
+  Landmark,
+  MessageCircle,
+} from "lucide-react";
 import {
-  buildWeeklyPlan,
   CREDIT_PAYMENT_LABELS,
-  creditReminderText,
-  INSTALLMENT_STATUS_LABELS,
-  type Installment,
+  // CreditPayment,
+  type CreditPaymentMethod,
 } from "../types";
+import { useCredit } from "../queries";
+import { useRegisterCreditPayment } from "../mutations";
+import { useState } from "react";
+import { creditPaymentSchema, type CreditPaymentFormValues } from "../schemas";
+import { useForm, useWatch } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import {
+  CreditIconBadge,
+  creditPaidPercent,
+  CreditProgressBar,
+  CreditStatusChip,
+} from "./CreditUi";
+import { formatDateTime, formatMoney, pesosToCents } from "../../../lib/format";
+import {
+  getApiErrorMessage,
+  getApiFieldErrors,
+  showApiError,
+  showApiSuccess,
+  showApiWarning,
+} from "../../../lib/api-error";
+import { DialogModal } from "../../../components/ui/DialogModal";
+import { Button } from "@heroui/react";
+import { creditWhatsappUrl, formatLongDateEs } from "../credit-whatsapp";
+import { FormField } from "../../../components/ui/FormField";
+import { PaymentMethodFields } from "../../orders/components/PaymentMethodFields";
+import { string } from "zod";
+import { ConfirmDialog } from "../../../components/ui/ConfirmDialog";
+import { ResultDialog } from "../../../components/ui/ResultDialog";
 
 interface CreditDetailDialogProps {
   // creditId = id del crédito a mostrar.
@@ -40,316 +46,382 @@ interface CreditDetailDialogProps {
   onClose: () => void;
 }
 
+// paymentMethodIcon = icono según método del abono: billete en efectivo,
+// banco en transferencia/depósito (mismo criterio que la orden).
+const paymentMethodIcon = (method: CreditPaymentMethod) =>
+  method === "EFECTIVO"
+    ? { icon: Banknote, tone: "green" as const }
+    : { icon: Landmark, tone: "cyan" as const };
+
 export const CreditDetailDialog = ({
   creditId,
   onClose,
 }: CreditDetailDialogProps) => {
   const { data: credit, isLoading, isError } = useCredit(creditId);
-  const installmentsQuery = useCreditInstallments(creditId);
+  // El historial viene embebido en el detalle (credit.payments,
+  // recientes primero), como lo manda GET /credits/:id.
+  const payments = credit?.payments ?? [];
   const pay = useRegisterCreditPayment();
   const [showPaymentForm, setShowPaymentForm] = useState(false);
 
+  const [pendingValues, setPendingValues] =
+    useState<CreditPaymentFormValues | null>(null);
+  // result - resultado a mostrar (null = sin diálogo de resultado).
+  const [result, setResult] = useState<{
+    kind: "success" | "error";
+    description: string;
+  } | null>(null);
+
   const form = useForm<CreditPaymentFormValues>({
     resolver: zodResolver(creditPaymentSchema),
-    defaultValues: { amountPesos: 0, method: "EFECTIVO" },
+    defaultValues: { amountPesos: 0, method: "EFECTIVO", bankAccountId: null },
   });
 
-  // Plan semanal: el del backend si existe; si no, se calcula del pendiente
-  // con las semanas que se fijaron al crear la orden.
-  const plan: Installment[] = useMemo(() => {
-    if (installmentsQuery.data && installmentsQuery.data.length > 0)
-      return [...installmentsQuery.data].sort((a, b) => a.number - b.number);
-    //   return installmentsQuery.data;
-    if (!credit) return [];
-    return buildWeeklyPlan(credit.pendingCents, credit.weeks ?? 4);
-  }, [installmentsQuery.data, credit]);
+  // method = método elegido ahora: en transferencia/depósito se pide
+  // además la cuenta destino (PaymentMethodFields la muestra).
+  const method = useWatch({ control: form.control, name: "method" });
 
-  // nextPending = próxima semana pendiente: la primera PENDIENTE por
-  // número. El abono SIEMPRE va a ella; las PAGADA están bloqueadas y no
-  // se les vuelve a asignar nada (el backend las salta al repartir).
-  const nextPending = useMemo(
-    () =>
-      [...plan]
-        .sort((a, b) => a.number - b.number)
-        .find((i) => i.status !== "PAGADA"),
-    [plan],
-  );
+  const percent = credit
+    ? creditPaidPercent(credit.totalCents, credit.paidCents)
+    : 0;
+  const isSettled = !!credit && credit.remainingCents <= 0;
 
-  // openPaymentForm = abrir el formulario de abono con el monto ya
-  // prellenado: lo que resta de la próxima semana pendiente (si esa semana
-  // ya tiene un abono parcial, solo el resto).
-  const openPaymentForm = () => {
-    if (nextPending) {
-      form.setValue(
-        "amountPesos",
-        centsToPesos(nextPending.amountCents - nextPending.paidCents),
-      );
-    }
-    setShowPaymentForm(true);
-  };
-
-  const weeklyAmount = plan.length > 0 ? plan[0].amountCents : 0;
-  const pct =
-    credit && credit.totalCents > 0
-      ? Math.round((credit.paidCents / credit.totalCents) * 100)
-      : 0;
-  const reminderUrl = credit
-    ? `https://wa.me/${credit.customerPhone.replace(/\D/g, "")}?text=${encodeURIComponent(
-        creditReminderText(credit, weeklyAmount),
-      )}`
-    : "";
-
-  // submitPayment = guardar abono: el monto no puede pasar el pendiente;
-  // al éxito se limpia el formulario y se esconde (el diálogo se actualiza
-  // solo con la invalidación de la mutación).
+  // submitPayment = guardar abono: cualquier monto mayor a cero con
+  // tope en el saldo; al éxito se limpia el formulario y se esconde
+  // (el diálogo, el historial y el corte se actualizan solos con la
+  // invalidación de la mutación).
   const submitPayment = (v: CreditPaymentFormValues) => {
     if (!credit) return;
-    if (pesosToCents(v.amountPesos) > credit.pendingCents) {
+    if (pesosToCents(v.amountPesos) > credit.remainingCents) {
       form.setError("amountPesos", {
         message: "El abono no puede ser mayor al saldo pendiente",
       });
       return;
     }
+    setPendingValues(v);
+  };
+
+  // confirmPayment - confirmar abono, ahora si guarda y el resultado
+  const confirmPayment = () => {
+    if (!credit || !pendingValues) return;
+    const v = pendingValues;
     pay.mutate(
       {
         id: credit.id,
-        input: { amountCents: pesosToCents(v.amountPesos), method: v.method },
+        input: {
+          amountCents: pesosToCents(v.amountPesos),
+          method: v.method,
+          // La cuenta destino solo viaja en transferencia/depósito
+          // (en efectivo el backend la rechaza con 422).
+          ...(v.method !== "EFECTIVO" && v.bankAccountId
+            ? { bankAccountId: v.bankAccountId }
+            : {}),
+        },
       },
       {
-        onSuccess: () => {
-          form.reset({ amountPesos: 0, method: "EFECTIVO" });
+        onSuccess: (result) => {
+          setPendingValues(null);
+          setResult({
+            kind: "success",
+            description:
+              (result.remainingCents <= 0
+                ? "El crédito quedó saldado."
+                : `Nuevo saldo pendiente: ${formatMoney(result.remainingCents)}.`) +
+              (result.cashSessionMissing
+                ? " Ojo: no había caja abierta, así que el abono quedó registrado pero no entró a caja."
+                : ""),
+          });
+          form.reset({
+            amountPesos: 0,
+            method: "EFECTIVO",
+            bankAccountId: null,
+          });
           setShowPaymentForm(false);
+        },
+        onError: (error) => {
+          setPendingValues(null);
+          // Errores por campo del backend (ej. monto mayor al saldo):
+          // amountCents -> amountPesos; el formulario queda abierto
+          // con los datos para corregir y reintentar.
+          const fieldErrors = getApiFieldErrors(error);
+          for (const [field, message] of Object.entries(fieldErrors)) {
+            if (field === "amountCents") {
+              form.setError("amountPesos", { message });
+            } else if (field === "bankAccountId" || field === "method") {
+              form.setError(field, { message });
+            }
+          }
+          setResult({
+            kind: "error",
+            description: getApiErrorMessage(error),
+          });
         },
       },
     );
   };
 
   return (
-    <DialogModal
-      isOpen
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      title={
-        credit ? `Crédito de ${credit.customerName}` : "Detalle del crédito"
-      }
-      description={
-        credit
-          ? `${credit.customerPhone}${credit.folio ? ` • Pedido ${credit.folio}` : ""} • ${pct}% pagado • Próximo cobro: ${formatDate(credit.nextDueDate)}`
-          : undefined
-      }
-      size="lg"
-      maxWidthClass="max-w-4xl!"
-      footer={
-        <Button variant="secondary" onPress={onClose}>
-          Cerrar
-        </Button>
-      }
-    >
-      {isLoading && <p className="text-sm text-muted">Cargando crédito...</p>}
-      {isError && (
-        <p className="text-sm text-red-600">No se pudo cargar el crédito.</p>
-      )}
-      {credit && (
-        <div className="flex flex-col gap-4 text-sm">
-          {/* Vencido + totales. */}
-          {credit.overdue && (
-            <span className="w-fit rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-700 dark:bg-red-950 dark:text-red-300">
-              VENCIDO
-            </span>
-          )}
-          <div className="grid grid-cols-3 gap-2">
-            <div className="rounded-lg border p-3">
-              <p className="text-xs text-muted">Crédito total</p>
-              <p className="font-semibold">{formatMoney(credit.totalCents)}</p>
-            </div>
-            <div className="rounded-lg border p-3">
-              <p className="text-xs text-muted">Saldado</p>
-              <p className="font-semibold text-green-700 dark:text-green-400">
-                {formatMoney(credit.paidCents)}
-              </p>
-            </div>
-            <div className="rounded-lg border p-3">
-              <p className="text-xs text-muted">Pendiente</p>
-              <p className="font-semibold text-amber-700 dark:text-amber-400">
-                {formatMoney(credit.pendingCents)}
-              </p>
-            </div>
-          </div>
-
-          {/* Acciones: abono (se despliega aquí mismo) y WhatsApp. */}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="primary"
-              onPress={openPaymentForm}
-              isDisabled={credit.pendingCents <= 0}
-            >
-              Registrar abono
-            </Button>
-            <Button
-              variant="secondary"
-              onPress={() => window.open(reminderUrl, "_blank")}
-            >
-              <MessageCircle size={16} /> Recordar cobro por WhatsApp
-            </Button>
-          </div>
-
-          {/* Formulario de abono (sección dentro del diálogo, sin modal anidado). */}
-          {showPaymentForm && (
-            <form
-              id="credit-payment-form"
-              noValidate
-              onSubmit={form.handleSubmit(submitPayment)}
-              className="flex flex-col gap-3 rounded-lg border p-3"
-            >
-              <p className="text-sm text-muted">
-                Saldo pendiente:{" "}
-                <strong>{formatMoney(credit.pendingCents)}</strong>
-              </p>
-              {/* A qué semana va este abono: siempre la próxima pendiente. */}
-              {nextPending && (
-                <p className="rounded-lg border border-blue-300 bg-blue-50 p-3 text-sm text-blue-800">
-                  Este abono se aplicará a la{" "}
-                  <strong>Semana {nextPending.number}</strong>
-                  {nextPending.status === "VENCIDA" ? " (vencida)" : ""} —
-                  restan{" "}
-                  <strong>
-                    {formatMoney(
-                      nextPending.amountCents - nextPending.paidCents,
-                    )}
-                  </strong>
-                  ,
-                  {nextPending.status === "VENCIDA"
-                    ? ` venció el ${formatDate(nextPending.dueDate)}`
-                    : ` vence ${formatDate(nextPending.dueDate)}`}
-                  .
-                </p>
-              )}
-              <p className="text-xs text-muted">
-                Las semanas pagadas están bloqueadas: el abono siempre va a la
-                próxima semana pendiente.
-              </p>
-              <FormField
-                control={form.control}
-                name="amountPesos"
-                label="Monto del abono ($)"
-                type="number"
-                step={0.01}
-                decimals={2}
-                isRequired
-              />
-              <FormSelect
-                control={form.control}
-                name="method"
-                label="Método de pago"
-                options={Object.entries(CREDIT_PAYMENT_LABELS).map(
-                  ([value, label]) => ({
-                    value,
-                    label,
-                  }),
-                )}
-                isRequired
-              />
-              {pay.isError && (
-                <p className="text-sm text-red-600">
-                  No se pudo registrar el abono.
-                </p>
-              )}
-              <div className="flex gap-2">
-                <Button
-                  variant="primary"
-                  type="submit"
-                  isPending={pay.isPending}
-                >
-                  Guardar abono
-                </Button>
-                <Button
-                  variant="ghost"
-                  onPress={() => {
-                    setShowPaymentForm(false);
-                    form.reset({ amountPesos: 0, method: "EFECTIVO" });
-                  }}
-                >
-                  Cancelar
-                </Button>
-              </div>
-            </form>
-          )}
-
-          {/* Plan de cobro semanal: las semanas se fijaron al crear la orden
-              (ya no se cambian aquí: el Select de semanas solo movía el plan
-              sugerido y daba a entender que el plan se podía cambiar). */}
-          <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold">Plan de cobro semanal</span>
-              <span className="text-sm text-muted">
-                Plan a {credit.weeks ?? plan.length} semanas
+    <>
+      <DialogModal
+        isOpen
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+        title={
+          credit
+            ? `Crédito de ${credit.customerName ?? "cliente"}`
+            : "Detalle del crédito"
+        }
+        description={
+          credit
+            ? `${credit.customerPhone ?? ""}${credit.orderFolio ? ` • Pedido ${credit.orderFolio}` : ""} • Plazo de ${credit.weeks} semanas`
+            : undefined
+        }
+        size="lg"
+        maxWidthClass="max-w-4xl!"
+        footer={
+          <Button variant="secondary" onPress={onClose}>
+            Cerrar
+          </Button>
+        }
+      >
+        {isLoading && <p className="text-sm text-muted">Cargando crédito...</p>}
+        {isError && (
+          <p className="text-sm text-red-600">No se pudo cargar el crédito.</p>
+        )}
+        {credit && (
+          <div className="flex flex-col gap-4 text-sm">
+            {/* Estatus + vencimiento único. */}
+            <div className="flex flex-wrap items-center gap-3">
+              <CreditStatusChip credit={credit} />
+              <span className="flex items-center gap-2.5">
+                <CreditIconBadge
+                  icon={CalendarDays}
+                  tone={credit.isOverdue ? "red" : "amber"}
+                />
+                <span>
+                  <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                    {credit.isOverdue ? "Venció el" : "Vencimiento"}
+                  </span>
+                  <span className="font-semibold">
+                    {formatLongDateEs(credit.dueDate)}
+                  </span>
+                </span>
               </span>
             </div>
-            <p className="text-sm text-muted">
-              El saldo pendiente se divide en {credit.weeks ?? plan.length}{" "}
-              pagos semanales de <strong>{formatMoney(weeklyAmount)}</strong>{" "}
-              (la última semana ajusta el resto). Cada pago vence el sábado.
-            </p>
-            {plan.length === 0 ? (
-              <p className="text-sm text-green-700 dark:text-green-400">
-                Crédito saldado. No hay pagos pendientes.
-              </p>
-            ) : (
-              <div className="flex flex-col gap-2">
-                {plan.map((inst) => (
-                  <div
-                    key={inst.number}
-                    className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 ${
-                      inst.status === "VENCIDA"
-                        ? "border-red-300 bg-red-50 dark:border-red-900 dark:bg-red-950"
-                        : inst.status === "PAGADA"
-                          ? "border-green-300 bg-green-50 dark:border-green-900 dark:bg-green-950"
-                          : "border-slate-200 dark:border-zinc-600 dark:bg-zinc-900"
-                    }`}
-                  >
-                    <div>
-                      <p className="font-medium">Semana {inst.number}</p>
-                      <p className="text-xs text-muted">
-                        Vence: {formatDate(inst.dueDate)}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <p className="font-semibold">
-                        {formatMoney(inst.amountCents)}
-                      </p>
-                      {inst.paidCents > 0 && (
-                        <p className="text-xs text-green-700 dark:text-green-400">
-                          Pagado: {formatMoney(inst.paidCents)}
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {/* Semana pagada = bloqueada: ya no recibe abonos. */}
-                      {inst.status === "PAGADA" && (
-                        <span className="flex items-center gap-1 text-xs text-green-700 dark:text-green-400">
-                          <Lock size={14} /> Bloqueada
-                        </span>
-                      )}
-                      <Chip
-                        color={
-                          inst.status === "PAGADA"
-                            ? "success"
-                            : inst.status === "VENCIDA"
-                              ? "danger"
-                              : "warning"
-                        }
-                      >
-                        {INSTALLMENT_STATUS_LABELS[inst.status]}
-                      </Chip>
-                    </div>
-                  </div>
-                ))}
+
+            {/* Totales: total, abonado y saldo, con barra de avance. */}
+            <div className="grid grid-cols-3 gap-2">
+              <div className="rounded-lg border p-3">
+                <p className="text-xs text-muted">Crédito total</p>
+                <p className="font-semibold">
+                  {formatMoney(credit.totalCents)}
+                </p>
               </div>
+              <div className="rounded-lg border p-3">
+                <p className="text-xs text-muted">Abonado</p>
+                <p className="font-semibold text-green-700 dark:text-green-400">
+                  {formatMoney(credit.paidCents)}
+                </p>
+              </div>
+              <div className="rounded-lg border p-3">
+                <p className="text-xs text-muted">Saldo pendiente</p>
+                <p
+                  className={`font-semibold ${
+                    credit.isOverdue
+                      ? "text-rose-700 dark:text-rose-300"
+                      : "text-amber-700 dark:text-amber-400"
+                  }`}
+                >
+                  {formatMoney(credit.remainingCents)}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <CreditProgressBar
+                totalCents={credit.totalCents}
+                paidCents={credit.paidCents}
+                isOverdue={credit.isOverdue}
+                label={`Avance del crédito: ${percent}% abonado`}
+              />
+              <p className="text-xs text-muted">
+                {isSettled
+                  ? "Crédito saldado. No hay saldo pendiente."
+                  : `${percent}% abonado. El cliente puede abonar cuando quiera, lo que quiera, hasta saldar.`}
+              </p>
+            </div>
+
+            {/* Acciones: abono (se despliega aquí mismo) y WhatsApp. */}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="primary"
+                onPress={() => setShowPaymentForm(true)}
+                isDisabled={isSettled}
+              >
+                Registrar abono
+              </Button>
+              {!isSettled && (
+                <a
+                  href={creditWhatsappUrl(credit)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-bold ${
+                    credit.isOverdue
+                      ? "border-rose-500/50 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                      : "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                  }`}
+                >
+                  <MessageCircle size={16} />
+                  {credit.isOverdue
+                    ? "Avisar vencido por WhatsApp"
+                    : "Enviar estado por WhatsApp"}
+                </a>
+              )}
+            </div>
+
+            {/* Formulario de abono (sección dentro del diálogo, sin modal anidado). */}
+            {showPaymentForm && (
+              <form
+                id="credit-payment-form"
+                noValidate
+                onSubmit={form.handleSubmit(submitPayment)}
+                className="flex flex-col gap-3 rounded-lg border p-3"
+              >
+                <p className="text-sm text-muted">
+                  Saldo pendiente:{" "}
+                  <strong>{formatMoney(credit.remainingCents)}</strong>. Puedes
+                  abonar cualquier monto hasta saldar; ya no hay parcialidades
+                  semanales.
+                </p>
+                <FormField
+                  control={form.control}
+                  name="amountPesos"
+                  label="Monto del abono ($)"
+                  type="number"
+                  step={0.01}
+                  decimals={2}
+                  description={`Máximo ${formatMoney(credit.remainingCents)} (el saldo).`}
+                  isRequired
+                />
+                {/* Método + cuenta destino condicional (sin referencia:
+                  el DTO de pago de crédito no la acepta). */}
+                <PaymentMethodFields
+                  control={form.control}
+                  method={method}
+                  showReference={false}
+                />
+                <div className="flex gap-2">
+                  <Button
+                    variant="primary"
+                    type="submit"
+                    isPending={pay.isPending}
+                  >
+                    Guardar abono
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onPress={() => {
+                      setShowPaymentForm(false);
+                      form.reset({
+                        amountPesos: 0,
+                        method: "EFECTIVO",
+                        bankAccountId: null,
+                      });
+                    }}
+                  >
+                    Cancelar
+                  </Button>
+                </div>
+              </form>
             )}
+
+            {/* Historial de abonos: recientes primero, como los manda el backend. */}
+            <div className="flex flex-col gap-2">
+              <span className="flex items-center gap-2 font-semibold">
+                <CreditIconBadge icon={History} tone="violet" size="sm" />
+                Historial de abonos
+              </span>
+              {payments.length === 0 && (
+                <p className="text-sm text-muted">
+                  Todavía no hay abonos registrados.
+                </p>
+              )}
+              {payments.map((payment) => {
+                const { icon, tone } = paymentMethodIcon(payment.method);
+                return (
+                  <div
+                    key={payment.id}
+                    className="flex flex-wrap items-center gap-3 rounded-lg border bg-white border-slate-200 p-3 dark:border-zinc-800 dark:bg-zinc-900"
+                  >
+                    <CreditIconBadge icon={icon} tone={tone} />
+                    <div className="min-w-0">
+                      <p className="font-medium">
+                        {CREDIT_PAYMENT_LABELS[payment.method]}
+                        {payment.bankAccountLabel
+                          ? ` · ${payment.bankAccountLabel}`
+                          : ""}
+                      </p>
+                      <p className="text-xs text-muted">
+                        {formatDateTime(payment.createdAt)}
+                      </p>
+                    </div>
+                    <p className="ml-auto font-semibold text-green-700 dark:text-green-400">
+                      +{formatMoney(payment.amountCents)}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
-    </DialogModal>
+        )}
+      </DialogModal>
+      {/* Confirmación antes de guardar el abono */}
+      <ConfirmDialog
+        isOpen={pendingValues !== null}
+        onOpenChange={(open) => {
+          if (!open && !pay.isPending) setPendingValues(null);
+        }}
+        title="¿Registrar este abono?"
+        description={
+          pendingValues && credit ? (
+            <>
+              Abono de{" "}
+              <strong>
+                {formatMoney(pesosToCents(pendingValues.amountPesos))}
+              </strong>{" "}
+              en {CREDIT_PAYMENT_LABELS[pendingValues.method]} al crédito de{" "}
+              {credit.customerName ?? "cliente"}. Saldo después del abono:{" "}
+              <strong>
+                {formatMoney(
+                  credit.remainingCents -
+                    pesosToCents(pendingValues.amountPesos),
+                )}
+              </strong>
+              .
+            </>
+          ) : undefined
+        }
+        confirmLabel="Sí, registrar"
+        cancelLabel="Volver"
+        tone="primary"
+        isConfirming={pay.isPending}
+        onConfirm={confirmPayment}
+      />
+      {/* Resultado: éxito o error, en diálogo (ya sin toasts). */}
+      <ResultDialog
+        isOpen={result !== null}
+        onOpenChange={(open) => {
+          if (!open) setResult(null);
+        }}
+        kind={result?.kind ?? "success"}
+        title={
+          result?.kind === "error"
+            ? "No se pudo registrar el abono"
+            : "¡Abono registrado!"
+        }
+        description={result?.description}
+        onConfirm={() => setResult(null)}
+      />
+    </>
   );
 };

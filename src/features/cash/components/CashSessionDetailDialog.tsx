@@ -1,9 +1,24 @@
-import { Button } from "@heroui/react";
+import { Button, Chip } from "@heroui/react";
 import { useCashSession } from "../queries";
 import { formatDateTime, formatMoney } from "../../../lib/format";
-import { CASH_CLOSING_LABELS } from "../types";
+import {
+  CASH_CLOSING_LABELS,
+  computeIncomeByMethod,
+  paymentMethodLabel,
+} from "../types";
 import { Wallet } from "lucide-react";
 import { DialogModal } from "../../../components/ui/DialogModal";
+import { IncomeByMethodBreakdown } from "./IncomeByMethodBreakdown";
+/**Color del chip según el método: efectivo es lo normal (default),
+ * transferencia y deposito se distinguen para no mezclarlos con la gaveta, null (manual, viejo) cae en default: era efectivo fisico
+ */
+const methodChipColor = (
+  method?: string | null,
+): "default" | "accent" | "warning" => {
+  if (method === "TRANSFERENCIA") return "accent";
+  if (method === "DEPOSITO") return "warning";
+  return "default";
+};
 
 export function CashSessionDetailDialog({
   isOpen,
@@ -16,6 +31,11 @@ export function CashSessionDetailDialog({
 }) {
   const { data: session, isLoading, isError } = useCashSession(sessionId);
   const movements = session?.movements ?? [];
+  const incomeByMethod = computeIncomeByMethod(movements);
+  const incomeByMethodTotal =
+    incomeByMethod.EFECTIVO +
+    incomeByMethod.TRANSFERENCIA +
+    incomeByMethod.DEPOSITO;
 
   return (
     <DialogModal
@@ -45,9 +65,10 @@ export function CashSessionDetailDialog({
       {session && (
         <div className="flex flex-col gap-4">
           {/* Resumen del arqueo. */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 py-2">
+          {/* Resumen del arqueo. */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div>
-              <p className="text-[11px] uppercase font-bold tracking-[0.14em] text-zinc-900 dark:text-slate-200">
+              <p className="text-[11px] uppercase tracking-[0.14em] text-slate-500">
                 Apertura
               </p>
               <p className="font-semibold tabular-nums">
@@ -55,7 +76,7 @@ export function CashSessionDetailDialog({
               </p>
             </div>
             <div>
-              <p className="text-[11px] uppercase font-bold tracking-[0.14em] text-zinc-900 dark:text-slate-200">
+              <p className="text-[11px] uppercase tracking-[0.14em] text-slate-500">
                 Esperado
               </p>
               <p className="font-semibold tabular-nums">
@@ -63,7 +84,7 @@ export function CashSessionDetailDialog({
               </p>
             </div>
             <div>
-              <p className="text-[11px] uppercase font-bold tracking-[0.14em] text-zinc-900 dark:text-slate-200">
+              <p className="text-[11px] uppercase tracking-[0.14em] text-slate-500">
                 Contado
               </p>
               <p className="font-semibold tabular-nums">
@@ -71,7 +92,7 @@ export function CashSessionDetailDialog({
               </p>
             </div>
             <div>
-              <p className="text-[11px] uppercase font-bold tracking-[0.14em] text-zinc-900 dark:text-slate-200">
+              <p className="text-[11px] uppercase tracking-[0.14em] text-slate-500">
                 Diferencia
               </p>
               <p
@@ -87,7 +108,7 @@ export function CashSessionDetailDialog({
               </p>
             </div>
           </div>
-          <p className="text-sm">
+          <p className="text-sm text-slate-500">
             Cierre:{" "}
             {session.closingType
               ? CASH_CLOSING_LABELS[session.closingType]
@@ -95,13 +116,18 @@ export function CashSessionDetailDialog({
             {session.closedAt ? ` · ${formatDateTime(session.closedAt)}` : ""}
           </p>
 
+          {/* Desglose de los ingresos de esta sesión por método de pago. */}
+          {incomeByMethodTotal > 0 && (
+            <IncomeByMethodBreakdown incomeByMethod={incomeByMethod} />
+          )}
+
           {/* Movimientos de la sesión, del más reciente al más antiguo. */}
           <div>
-            <p className="mb-2 font-bold dark:text-slate-100">
+            <p className="mb-2 font-semibold">
               Movimientos ({movements.length})
             </p>
             {movements.length === 0 ? (
-              <p className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-100">
+              <p className="flex items-center gap-2 text-sm text-slate-500">
                 <Wallet size={16} /> Sin movimientos en esta sesión.
               </p>
             ) : (
@@ -109,15 +135,17 @@ export function CashSessionDetailDialog({
                 {movements.map((m) => (
                   <div
                     key={m.id}
-                    className="flex items-center justify-between border-b border-slate-100 pb-2 text-sm last:border-0 dark:border-zinc-600"
+                    className="flex items-center justify-between border-b border-slate-100 pb-2 text-sm last:border-0 dark:border-slate-800"
                   >
-                    <div>
-                      <p className="font-medium text-slate-800 dark:text-slate-300">
-                        {m.concept}
-                      </p>
+                    <div className="flex flex-col items-start gap-1">
+                      <p className="font-medium">{m.concept}</p>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
                         {formatDateTime(m.createdAt)}
                       </p>
+                      {/* Método de pago: null (manual viejo) se muestra como Efectivo. */}
+                      <Chip size="sm" color={methodChipColor(m.paymentMethod)}>
+                        {paymentMethodLabel(m.paymentMethod)}
+                      </Chip>
                     </div>
                     <span
                       className={

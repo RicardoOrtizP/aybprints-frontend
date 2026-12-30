@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { HistoryFilters, OrdersFilters } from "./types";
-import { orderKeys } from "./keys";
+import { orderKeys, orderPaymentKeys, orderPaymentsKeys } from "./keys";
 import {
   getCustomerByPhone,
   getItemsRanking,
@@ -10,6 +10,18 @@ import {
   getOrdersHistory,
   searchCustomers,
 } from "./api";
+import { notificationKeys } from "../notifications/keys";
+import { cashKeys } from "../cash/keys";
+import { dashboardKeys } from "../dashboard/keys";
+import {
+  cancelOrder,
+  getOrderPayments,
+  registerOrderPayment,
+} from "./payment-api";
+import type {
+  CancelOrderRefundInput,
+  RegisterOrderPaymentInput,
+} from "./payment-types";
 
 export const useOrders = (filters: OrdersFilters = {}) => {
   return useQuery({
@@ -86,3 +98,77 @@ export const useItemsRanking = (
     enabled: !!from && !!to,
   });
 };
+
+//----------------------------------------------------------- Payment queries------------------------------------
+// useOrderPayments = usarHistorialDePagos: abonos y devoluciones de la
+// orden. `enabled` permite pedirlo solo cuando el diálogo está abierto.
+/*export const useOrderPayments = (orderId: string | null, enabled = true) => {
+  return useQuery({
+    queryKey: orderPaymentKeys.history(orderId ?? ""),
+    queryFn: () => getOrderPayments(orderId as string),
+    enabled: enabled && !!orderId,
+  });
+};*/
+
+// invalidateOrderMoney = invalidarDineroDeLaOrden: todo lo que cambia
+// cuando entra o sale dinero de una orden (abono o devolución).
+const invalidateOrderMoney = (
+  queryClient: ReturnType<typeof useQueryClient>,
+  orderId: string,
+) => {
+  queryClient.invalidateQueries({ queryKey: orderKeys.lists() });
+  queryClient.invalidateQueries({ queryKey: orderKeys.detail(orderId) });
+  queryClient.invalidateQueries({
+    queryKey: orderPaymentKeys.history(orderId),
+  });
+  queryClient.invalidateQueries({ queryKey: cashKeys.all });
+  queryClient.invalidateQueries({ queryKey: dashboardKeys.all });
+};
+
+// useRegisterOrderPayment = usarRegistrarAbono: registra el abono e
+// invalida órdenes, historial, caja y dashboard.
+export const useRegisterOrderPayment = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      orderId,
+      input,
+    }: {
+      orderId: string;
+      input: RegisterOrderPaymentInput;
+    }) => registerOrderPayment(orderId, input),
+    onSuccess: (_data, { orderId }) => {
+      invalidateOrderMoney(queryClient, orderId);
+    },
+  });
+};
+
+// useCancelOrder = usarCancelarOrden: cancela (con devolución opcional)
+// e invalida lo mismo que el abono + notificaciones, porque cancelar
+// resuelve los faltantes de stock de la orden.
+export const useCancelOrder = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      orderId,
+      refund,
+    }: {
+      orderId: string;
+      refund?: CancelOrderRefundInput;
+    }) => cancelOrder(orderId, refund),
+    onSuccess: (_data, { orderId }) => {
+      invalidateOrderMoney(queryClient, orderId);
+      queryClient.invalidateQueries({ queryKey: notificationKeys.all });
+    },
+  });
+};
+
+// useOrderPayments = usarPagosOrden: historial de pagos de una orden
+// (abonos, devoluciones y abonos a crédito) para el detalle y el
+// recibo. Sin id no consulta.
+export const useOrderPayments = (orderId: string | null | undefined) =>
+  useQuery({
+    queryKey: orderPaymentsKeys.history(orderId ?? ""),
+    queryFn: () => getOrderPayments(orderId as string),
+    enabled: !!orderId,
+  });

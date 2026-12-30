@@ -7,7 +7,12 @@ import type {
   UpdateRoleInput,
 } from "../types/user-types";
 import { showApiError, showApiSuccess } from "../../../lib/api-error";
-import { updateUserActive, updateUserRole } from "../api/users-api";
+import {
+  changeUserPassword,
+  updateUserActive,
+  updateUserRole,
+  verifyUserEmail,
+} from "../api/users-api";
 
 // applyToLists = aplicarAListas: transforma todas las listas de usuarios
 // en caché (cada filtro/página es una entrada distinta) con la misma
@@ -93,5 +98,29 @@ export const useUpdateUserActive = () => {
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: userKeys.lists() });
     },
+  });
+};
+
+// useVerifyUserEmail = usarVerificarCorreo: marca el correo de un
+// usuario como verificado (solo ADMIN). Invalida la lista de
+// usuarios por prefijo ['users'] para que el botón «Verificar
+// correo» desaparezca de su fila sin recargar la página.
+export const useVerifyUserEmail = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) => verifyUserEmail(userId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["users"] });
+    },
+  });
+};
+
+// useChangeUserPassword = usarCambiarContrasena: el ADMIN cambia la
+// contraseña de otro usuario. No invalida la lista de usuarios: la
+// contraseña no se muestra en la tabla y nada de la fila cambia.
+export const useChangeUserPassword = () => {
+  return useMutation({
+    mutationFn: (input: { userId: string; newPassword: string }) =>
+      changeUserPassword(input.userId, input.newPassword),
   });
 };

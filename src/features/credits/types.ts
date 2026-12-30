@@ -1,3 +1,17 @@
+// ---------------------------------------------------------------------------
+// Tipos del módulo Créditos (rediseño sin parcialidades, 2026-12-18).
+//
+// El crédito ya NO se divide en pagos semanales: es un solo monto
+// (total del pedido − anticipo) con UN vencimiento = fecha de creación
+// + semanas elegidas (2/4/6/8), redondeado al sábado siguiente.
+// Ejemplo: creado el viernes 18 dic 2026 a 4 semanas, vence el
+// sábado 16 ene 2027. El cliente abona cuando quiera, lo que quiera,
+// hasta saldar (tope = saldo). El estatus lo deriva el backend:
+// - AL_CORRIENTE: tiene saldo y aún no vence.
+// - VENCIDO: tiene saldo y el vencimiento ya pasó.
+// - SALDADO: saldo en cero.
+// ---------------------------------------------------------------------------
+
 export type CreditPaymentMethod = "EFECTIVO" | "TRANSFERENCIA" | "DEPOSITO";
 
 export const CREDIT_PAYMENT_LABELS: Record<CreditPaymentMethod, string> = {
@@ -6,111 +20,87 @@ export const CREDIT_PAYMENT_LABELS: Record<CreditPaymentMethod, string> = {
   DEPOSITO: "Depósito",
 };
 
-export type InstallmentStatus = "PENDIENTE" | "PAGADA" | "VENCIDA";
+// CreditStatus = estatusDelCredito: derivado en el backend, nunca se
+// guarda a mano en el frontend.
+export type CreditStatus = "AL_CORRIENTE" | "VENCIDO" | "SALDADO";
 
-export const INSTALLMENT_STATUS_LABELS: Record<InstallmentStatus, string> = {
-  PENDIENTE: "Pendiente",
-  PAGADA: "Pagada",
-  VENCIDA: "Vencida",
+export const CREDIT_STATUS_LABELS: Record<CreditStatus, string> = {
+  AL_CORRIENTE: "Al corriente",
+  VENCIDO: "Vencido",
+  SALDADO: "Saldado",
 };
 
+// CreditCustomer = clienteDelCredito: lo mínimo para mostrar y para el
+// WhatsApp (nombre y teléfono).
+export interface CreditCustomer {
+  id: string;
+  name: string | null;
+  phone: string | null;
+}
+
+// Credit = credito: la forma pública que devuelve el backend (listado,
+// detalle y corte). Todo el dinero va en centavos, como en el resto de
+// la API; la UI formatea con formatMoney.
 export interface Credit {
   id: string;
+  orderId: string;
+  // orderFolio = folio de la orden del crédito (null si la orden ya no existe).
+  orderFolio: string | null;
+  // Cliente en campos planos, como lo manda el backend.
   customerId: string;
-  customerName: string;
-  customerPhone: string;
-  orderId?: string | null;
-  folio?: string | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  // totalCents = monto total del crédito (total del pedido − anticipo).
   totalCents: number;
+  // paidCents = abonado: suma de los abonos registrados.
   paidCents: number;
+  // remainingCents = saldo pendiente: totalCents − paidCents.
+  remainingCents: number;
+  // pendingCents = alias de remainingCents (compatibilidad).
   pendingCents: number;
-  // totalCreditCents: number;
+  // weeks = semanas del plazo (2, 4, 6 u 8): se fijaron al crear la
+  // orden y solo sirven para calcular el vencimiento; ya no dividen
+  // el monto.
   weeks: number;
-  nextDueDate?: string | null;
-  overdue: boolean;
-  createdAt: string;
-}
-export interface CustomerGroup {
-  customerId: string;
-  customerName: string;
-  customerPhone: string;
-  totalCents: number;
-  totalCreditCents: number;
-  paidCents: number;
-  pendingCents: number;
-  nextDueDate: string | null;
-  overdue: boolean;
-  credits: Credit[];
-}
-
-export interface CreditPayment {
-  id: string;
-  amountCents: number;
-  method: CreditPaymentMethod;
-  createdAt: string;
-}
-
-export interface Installment {
-  number: number;
+  // dueDate = fechaDeVencimiento (ISO): creación + semanas, redondeada
+  // al sábado siguiente.
   dueDate: string;
-  amountCents: number;
-  paidCents: number;
-  status: InstallmentStatus;
+  // nextDueDate = alias de dueDate; null cuando ya está saldado.
+  nextDueDate: string | null;
+  status: CreditStatus;
+  // isOverdue = ¿está vencido? (status === 'VENCIDO', atajo del backend).
+  isOverdue: boolean;
+  // daysOverdue = díasDeAtraso: 0 si no está vencido.
+  daysOverdue: number;
+  // payments = historial de abonos: solo viene en el detalle
+  // (GET /credits/:id) y en la respuesta de registrar un abono.
+  payments?: CreditPayment[];
+  createdAt: string;
+  updatedAt: string;
+  // --- Alias para la página de Créditos anterior (los llena mapCredit
+  // en api.ts; el backend no los manda con estos nombres) ---
+  // folio = alias de orderFolio.
+  folio?: string | null;
+  // overdue = alias de isOverdue.
+  overdue?: boolean;
 }
 
-export interface CreditPaymentInput {
-  amountCents: number;
-  method: CreditPaymentMethod;
-}
-
-/**
- * Plan semanal sugerido (cuando el backend aún no devuelve installments):
- * el pendiente se divide en N semanas; cada semana vence 7 días después
- * de la anterior y el monto es ceil(pendiente / N), con la última semana
- * ajustando el resto para que la suma sea exacta.
- */
-export const buildWeeklyPlan = (
-  pendingCents: number,
-  weeks: number,
-  startFrom: Date = new Date(),
-): Installment[] => {
-  if (pendingCents <= 0 || weeks <= 0) return [];
-  const weekly = Math.ceil(pendingCents / weeks);
-  const plan: Installment[] = [];
-  let remaining = pendingCents;
-  const day = startFrom.getDate() ? startFrom.getDay() : 0;
-  const daysUntil = (6 - day + 7) % 7 || 7;
-  const firstDue = new Date(startFrom);
-  firstDue.setDate(firstDue.getDate() + daysUntil);
-  for (let i = 1; i <= weeks; i += 1) {
-    const amount = i === weeks ? remaining : Math.min(weekly, remaining);
-    const due = new Date(firstDue);
-    due.setDate(due.getDate() + (i - 1) * 7);
-    plan.push({
-      number: i,
-      dueDate: due.toISOString(),
-      amountCents: amount,
-      paidCents: 0,
-      status: "PENDIENTE",
-    });
-    remaining -= amount;
-  }
-  return plan;
+// creditStatusText = textoDelEstatus: la etiqueta que se muestra en el
+// chip. Un vencido dice hace cuántos días venció ("Vencido hace 3 días").
+export const creditStatusText = (
+  credit: Pick<Credit, "status" | "daysOverdue">,
+): string => {
+  if (credit.status !== "VENCIDO") return CREDIT_STATUS_LABELS[credit.status];
+  if (credit.daysOverdue <= 0) return CREDIT_STATUS_LABELS.VENCIDO;
+  return credit.daysOverdue === 1
+    ? "Vencido hace 1 día"
+    : `Vencido hace ${credit.daysOverdue} días`;
 };
 
-/** Texto de WhatsApp para recordar un cobro semanal. */
-export const creditReminderText = (
-  credit: Credit,
-  weeklyCents: number,
-): string =>
-  `Hola ${credit.customerName}, le recordamos su pago semanal de ${new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" }).format(weeklyCents / 100)} por su pedido${credit.folio ? ` ${credit.folio}` : ""} en la imprenta. Su saldo pendiente es de ${new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" }).format(credit.pendingCents / 100)}. ¡Gracias!`;
-/**
- * CreditByCustomer = crédito agrupado por cliente (lo que devuelve
- * GET /credits/by-customer): un cliente con sus totales reales y TODOS
- * sus créditos. `totalCreditCents` es el total a crédito del cliente
- * (suma de sus créditos); `total` del sobre es la cantidad de CLIENTES.
- */
-
+// CreditByCustomer = crédito agrupado por cliente (lo que devuelve
+// GET /credits/by-customer): un cliente con sus totales reales y TODOS
+// sus créditos. `totalCreditCents` es el total a crédito del cliente
+// (suma de sus créditos); `total` del sobre es la cantidad de CLIENTES.
 export interface CreditByCustomer {
   customerId: string;
   customerName: string | null;
@@ -121,14 +111,106 @@ export interface CreditByCustomer {
   credits: Credit[];
 }
 
-/**
- * isCreditOverdue = ¿el crédito está vencido? Tiene saldo pendiente y
- * su próximo cobro ya pasó. El backend no lo calcula en el listado
- * (no trae las parcialidades), así que se deriva aquí de nextDueDate.
- */
-export const isCreditOverdue = (
-  credit: Pick<Credit, "pendingCents" | "nextDueDate">,
-): boolean =>
-  credit.pendingCents > 0 &&
-  !!credit.nextDueDate &&
-  new Date(credit.nextDueDate).getTime() < Date.now();
+// CreditCorteResumen = resumenDelCorte: los totales del corte de sábado
+// (solo créditos con saldo > 0).
+export interface CreditCorteResumen {
+  // totalPorCobrarCents = todo el saldo pendiente de todos los clientes.
+  totalPorCobrarCents: number;
+  // alCorrienteCents = saldo de créditos que aún no vencen.
+  alCorrienteCents: number;
+  // vencidoCents = saldo de créditos ya vencidos.
+  vencidoCents: number;
+  // clientesConSaldo = cuántos clientes deben algo.
+  clientesConSaldo: number;
+  // creditosVencidos = cuántos créditos están vencidos.
+  creditosVencidos: number;
+}
+
+// CreditCorteCliente = clienteEnElCorte: un cliente con sus totales y
+// sus créditos con saldo. El backend manda los clientes con vencidos
+// primero.
+export interface CreditCorteCliente {
+  customer: CreditCustomer;
+  totalCents: number;
+  paidCents: number;
+  remainingCents: number;
+  // overdueCents = cuánto de su saldo ya está vencido (0 si va al corriente).
+  overdueCents: number;
+  credits: Credit[];
+}
+
+// CreditCorte = corteDeCreditos: lo que devuelve GET /credits/corte.
+export interface CreditCorte {
+  resumen: CreditCorteResumen;
+  clientes: CreditCorteCliente[];
+}
+
+// CreditPayment = abonoDeCredito: un renglón del historial de pagos.
+export interface CreditPayment {
+  id: string;
+  amountCents: number;
+  method: CreditPaymentMethod;
+  // Cuenta destino del pago (transferencia/depósito) y su etiqueta foto
+  // ("Titular ····4821"); en efectivo van en null.
+  bankAccountId?: string | null;
+  bankAccountLabel?: string | null;
+  paidAt?: string;
+  note?: string | null;
+  createdByUserId?: string | null;
+  createdAt: string;
+}
+
+// CreditPaymentInput = datosDelAbono: cualquier monto > 0 con tope en
+// el saldo.
+export interface CreditPaymentInput {
+  amountCents: number;
+  method: CreditPaymentMethod;
+  // bankAccountId = cuenta destino: obligatoria en transferencia/
+  // depósito (cuenta activa), prohibida en efectivo (422).
+  bankAccountId?: string;
+}
+
+// RegisterCreditPaymentResult = resultadoDeRegistrarAbono: el crédito
+// actualizado tras el abono.
+export interface RegisterCreditPaymentResult extends Credit {
+  // cashSessionMissing = falta caja: el abono quedó registrado pero no
+  // entró a caja porque no hay sesión abierta (solo viene si aplica).
+  cashSessionMissing?: boolean;
+}
+
+export type CreditSortBy = "createdAt" | "customerName";
+export type CreditSortOrder = "ASC" | "DESC";
+
+// CREDIT_SORT_LABELS = etiquetasDelOrden: lo que se lee en el Select.
+export const CREDIT_SORT_LABELS: Record<CreditSortBy, string> = {
+  createdAt: "Fecha de creación",
+  customerName: "Cliente",
+};
+
+// CreditsFilters = filtrosDeCreditos: UN solo objeto para los dos
+// listados (individual y por cliente). Todos los campos son
+// opcionales; los hooks ponen los defaults (page 1, limit 10,
+// sortBy 'createdAt', sortOrder 'DESC', sin fechas).
+export interface CreditsFilters {
+  // status = estatus: '' o ausente = todos.
+  status?: string;
+  // search = busqueda: folio, cliente o teléfono (lo resuelve el backend).
+  search?: string;
+  page?: number;
+  limit?: number;
+  sortBy?: CreditSortBy;
+  sortOrder?: CreditSortOrder;
+  // from = desde / to = hasta: 'YYYY-MM-DD' o '' (sin filtro).
+  from?: string;
+  to?: string;
+}
+
+// PaginatedCredits = creditosPaginados: la envoltura de paginación del
+// listado, igual que la de órdenes (data + total + totalPages).
+export interface PaginatedCredits<T> {
+  data: T[];
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}

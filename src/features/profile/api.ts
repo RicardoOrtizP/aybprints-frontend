@@ -1,6 +1,6 @@
 // El perfil se lee de GET /auth/me (la misma query que usa RequireAuth):
 
-import { apiClient } from "../../lib/apli-client";
+import { apiClient } from "../../lib/api-client";
 import { getMe } from "../auth/api/auth-api";
 import type { User } from "../auth/types/auth-types";
 

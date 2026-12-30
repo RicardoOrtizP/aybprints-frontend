@@ -5,13 +5,15 @@ import {
   type OrderSummary,
 } from "../lib/order-totals";
 import { editOrderSchema, type EditOrderFormValues } from "../schemas";
-import {
-  DISCOUNT_TYPE_LABELS,
-  ORDER_STATUS_LABELS,
-  type Order,
-} from "../types";
+import { DISCOUNT_TYPE_LABELS, getItemSnapshot, type Order } from "../types";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { centsToPesos, formatMoney, toInputDate } from "../../../lib/format";
+import {
+  centsToPesos,
+  formatDateTime,
+  formatMoney,
+  todayInputDate,
+  toInputDate,
+} from "../../../lib/format";
 import { useMemo } from "react";
 import {
   Button,
@@ -23,8 +25,8 @@ import {
 } from "@heroui/react";
 import { OrderItemsSection } from "./OrderItemsSection";
 import { FormField, FormSelect } from "../../../components/ui/FormField";
-import type { Product } from "../../inventory/types";
-import { StatusBadge } from "./StatusBadge";
+import { useProducts } from "../../inventory/queries";
+import { BillingSection } from "./BillingSection";
 
 /**
  * buildEditOrderDefaults = construirValoresInicialesDeEdicion
@@ -46,26 +48,54 @@ const buildEditOrderDefaults = (order: Order): EditOrderFormValues => {
     ? new Date(order.expectedDeliveryDate)
     : null;
   return {
-    items: order.items.map((it) => ({
-      name: it.name,
-      description: it.description ?? "",
-      quantity: it.quantity,
-      size: it.size ?? "",
-      material: it.material ?? "",
-      color: it.color ?? "",
-      //   technique: it.technique ?? '',
-      productId: it.productId ?? "",
-      unitPricePesos: centsToPesos(it.unitPriceCents),
-    })),
+    items: order.items.map((it) => {
+      // Foto guardada (solo artículos de catálogo): la variante elegida,
+      // las opciones por grupo y los extras se precargan tal cual se
+      // guardaron. Los grupos obligatorios / texto se completan al
+      // cargar el detalle del producto (OrderItemsSection): si una
+      // opción guardada ya no existe en el catálogo, se poda y zod
+      // obliga a elegirla de nuevo (el 422 del backend no llega a
+      // dispararse; el error del backend, si llega por otra razón, lo
+      // muestra el diálogo de error del modal con el formulario intacto).
+      const snapshot = getItemSnapshot(it);
+      return {
+        name: it.name,
+        description: it.description ?? "",
+        quantity: it.quantity,
+        dimensions: it.size ?? "",
+        material: it.material ?? "",
+        color: it.color ?? "",
+        productId: it.productId ?? "",
+        variantId: snapshot?.variant?.id ?? it.variantId ?? "",
+        configuration: (snapshot?.groups ?? []).map((g) => ({
+          groupId: g.groupId,
+          optionId: g.optionId,
+          text: g.text ?? "",
+        })),
+        extras: (snapshot?.extras ?? []).map((e) => ({
+          detail: e.detail,
+          costPesos: centsToPesos(e.priceDeltaCents),
+        })),
+        variantRequired: false,
+        requiredGroupIds: [],
+        textGroupIds: [],
+        unitPricePesos: centsToPesos(it.unitPriceCents),
+      };
+    }),
     discountType: order.discountType,
     discountValue,
-    // notes: order.notes ?? '',
+    needsInvoice: order.needsInvoice,
+    billingRazonSocial: order.billingRazonSocial ?? "",
+    billingRfc: order.billingRfc ?? "",
+    billingRegimenFiscal: order.billingRegimenFiscal ?? "",
+    billingUsoCfdi: order.billingUsoCfdi ?? "",
     expectedDeliveryDate:
       deliveryDate && !Number.isNaN(deliveryDate.getTime())
         ? toInputDate(deliveryDate)
         : "",
   };
 };
+
 // EditOrderFormProps = propiedades del formulario de edición de pedido.
 interface EditOrderFormProps {
   // order = pedido a editar (ya cargado por el modal).
@@ -81,9 +111,9 @@ export const EditOrderForm = ({
   onClose,
   onReview,
 }: EditOrderFormProps) => {
-  // Catálogo para el select de producto de cada artículo.
-  //   const { data: productsPage } = useProducts();
-  const products: Product[] = /*productsPage?.data ??*/ [];
+  // Catálogo para el select de producto de cada artículo: solo activos.
+  const { data: productsPage } = useProducts({ isActive: true });
+  const products = productsPage?.data ?? [];
 
   const {
     control,
@@ -93,6 +123,7 @@ export const EditOrderForm = ({
   } = useForm<EditOrderFormValues>({
     resolver: zodResolver(editOrderSchema),
     defaultValues: buildEditOrderDefaults(order),
+    mode: "all",
   });
 
   // useFieldArray = arreglo dinámico de artículos (agregar/quitar).
@@ -118,9 +149,9 @@ export const EditOrderForm = ({
         discountType: watched.discountType ?? "SIN_DESCUENTO",
         discountValue: watched.discountValue ?? 0,
         depositPesos: 0,
-        needsInvoice: order.needsInvoice,
+        needsInvoice: watched.needsInvoice ?? false /*order.needsInvoice*/,
       }),
-    [items, watched.discountType, watched.discountValue, order.needsInvoice],
+    [items, watched.discountType, watched.discountValue, watched.needsInvoice],
   );
 
   // Validación visible antes de guardar: el total no puede bajar de lo aportado.
@@ -138,23 +169,15 @@ export const EditOrderForm = ({
     <form noValidate onSubmit={handleSubmit(onSubmit)}>
       <div className="flex flex-col gap-4">
         {/* Lo ya aportado y el mínimo: siempre visibles, no solo al guardar. */}
-        <div className="rounded-xl border border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950">
-          <div className="flex flex-col gap-1 px-6 py-4 text-sm">
-            <div className="flex justify-between dark:text-slate-100 text-zinc-800">
-              <span className="font-semibold">Estatus de orden</span>
-              <span className="font-semibold">
-                <StatusBadge status={order.status} />
-              </span>
-            </div>
-            <div className="flex justify-between dark:text-slate-100 text-zinc-800">
-              <span className="font-semibold">
-                Ya aportado (anticipo + abonos de crédito)
-              </span>
+        <Card.Root className="border-blue-200 bg-blue-50 dark:border-zinc-900 dark:bg-zinc-900">
+          <Card.Content className="flex flex-col gap-1 px-6 py-4 text-sm">
+            <div className="flex justify-between">
+              <span>Ya aportado (anticipo + abonos de crédito)</span>
               <span className="font-semibold">
                 {formatMoney(alreadyPaidCents)}
               </span>
             </div>
-            <div className="flex justify-between dark:text-slate-100 text-zinc-800">
+            <div className="flex justify-between">
               <span>Total mínimo permitido</span>
               <span className="font-semibold">
                 {formatMoney(alreadyPaidCents)}
@@ -165,28 +188,25 @@ export const EditOrderForm = ({
               pagó. Si el total calculado es menor, ajusta los artículos o el
               descuento.
             </p>
-          </div>
-        </div>
-        {/* Datos del cliente */}
-        <div className="flex flex-col gap-3 rounded-xl border border-zinc-200 dark:bg-zinc-900/50 dark:border-zinc-900 p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-semibold">Datos del cliente</span>
-          </div>
-          <div className="flex flex-col gap-3 px-2 pb-2">
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-2">
-              <div className="flex flex-col">
-                <span className="font-bold">Nombre</span>
-                <span className="font-semibold">{order.customer?.name}</span>
-              </div>
-              <div className="flex flex-col">
-                <span className="font-bold">Telefono</span>
-                <span className="font-semibold">{order.customer?.phone}</span>
-              </div>
-            </div>
-          </div>
+          </Card.Content>
+        </Card.Root>
+
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-zinc-800 dark:bg-zinc-900">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-zinc-400">
+            Cliente
+          </p>
+          <p className="mt-1 font-medium text-slate-900 dark:text-zinc-100">
+            {order.customer.name}
+          </p>
+          <p className="text-sm text-slate-500 dark:text-zinc-400">
+            {order.customer.phone}
+          </p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
+            Folio {order.folio} · Registrada el{" "}
+            {formatDateTime(order.createdAt)}
+          </p>
         </div>
 
-        {/* Datos de items */}
         <OrderItemsSection
           control={control}
           errors={errors}
@@ -198,14 +218,14 @@ export const EditOrderForm = ({
           setValue={setValue}
         />
 
-        <div className="rounded-xl border border-zinc-200 dark:bg-zinc-900/50 dark:border-zinc-900">
-          <div className="px-6 pt-5 mb-2">
-            <span className="font-bold dark:text-slate-100 text-md">
-              Formas de pago y entrega
-            </span>
-          </div>
-          <div className="flex flex-col gap-3 px-4 pb-6">
-            <div className="grid gap-3 sm:grid-cols-3">
+        <div className="border rounded-xl bg-white dark:bg-zinc-900/50">
+          <Card.Header className="px-6 pt-5">
+            <div className="text-zinc-900 dark:text-zinc-300 font-bold mb-3">
+              Descuento y entrega
+            </div>
+          </Card.Header>
+          <Card.Content className="flex flex-col gap-3 px-6 pb-6">
+            <div className="grid gap-3 sm:grid-cols-2">
               <FormSelect
                 control={control}
                 name="discountType"
@@ -230,26 +250,24 @@ export const EditOrderForm = ({
                 />
               )}
             </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <Controller
-                name="expectedDeliveryDate"
-                control={control}
-                render={({ field, fieldState }) => (
-                  <TextField
-                    name={field.name}
-                    value={field.value ?? ""}
-                    onChange={field.onChange}
-                    onBlur={field.onBlur}
-                    isInvalid={!!fieldState.error}
-                    className="max-w-xs"
-                  >
-                    <Label>Fecha de entrega prevista</Label>
-                    <Input type="date" />
-                    <FieldError>{fieldState.error?.message}</FieldError>
-                  </TextField>
-                )}
-              />
-            </div>
+            <Controller
+              name="expectedDeliveryDate"
+              control={control}
+              render={({ field, fieldState }) => (
+                <TextField
+                  name={field.name}
+                  value={field.value ?? ""}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  isInvalid={!!fieldState.error}
+                  className="max-w-xs"
+                >
+                  <Label>Fecha de entrega prevista</Label>
+                  <Input type="date" min={todayInputDate()} />
+                  <FieldError>{fieldState.error?.message}</FieldError>
+                </TextField>
+              )}
+            />
             {/* <FormField
               control={control}
               name="notes"
@@ -257,13 +275,29 @@ export const EditOrderForm = ({
               type="textarea"
               rows={2}
             /> */}
-          </div>
+          </Card.Content>
         </div>
 
-        {/* Resumen en vivo + validación del mínimo antes de guardar. */}
-        <Card.Root className="dark:bg-zinc-900/50 rounded-xl">
+        {/* Datos fiscales editables: la misma BillingSection de crear,
+            precargada; incompletos avisan pero no bloquean. */}
+        <Card.Root>
           <Card.Header className="px-6 pt-5">
-            <Card.Title>Resumen</Card.Title>
+            <Card.Title>Datos fiscales</Card.Title>
+          </Card.Header>
+          <Card.Content className="px-6 pb-6">
+            <BillingSection
+              control={control}
+              needsInvoice={watched.needsInvoice ?? false}
+            />
+          </Card.Content>
+        </Card.Root>
+
+        {/* Resumen en vivo + validación del mínimo antes de guardar. */}
+        <div className="border bg-white rounded-xl dark:bg-zinc-900/50">
+          <Card.Header className="px-6 pt-5">
+            <div className="text-zinc-900 dark:text-zinc-300 font-bold mb-3">
+              Resumen
+            </div>
           </Card.Header>
           <Card.Content className="flex flex-col gap-1 px-6 pb-6 text-sm">
             <div className="flex justify-between">
@@ -278,7 +312,7 @@ export const EditOrderForm = ({
             </div>
             <div className="flex justify-between">
               <span>
-                IVA 16% {order.needsInvoice ? "" : "(solo si se factura)"}
+                IVA 16% {watched.needsInvoice ? "" : "(solo si se factura)"}
               </span>
               <span>{formatMoney(summary.ivaCents)}</span>
             </div>
@@ -298,7 +332,7 @@ export const EditOrderForm = ({
               </p>
             )}
           </Card.Content>
-        </Card.Root>
+        </div>
 
         <div className="flex gap-2">
           <Button

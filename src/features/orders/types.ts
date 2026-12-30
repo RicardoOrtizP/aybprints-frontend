@@ -1,3 +1,5 @@
+import type { PaymentMethod } from "./payment-types";
+
 export type OrderStatus =
   | "PENDIENTE"
   | "EN_DISENO"
@@ -61,12 +63,21 @@ export const DISCOUNT_TYPE_LABELS: Record<DiscountType, string> = {
 };
 
 export type PaymentType = "EFECTIVO" | "TRANSFERENCIA" | "CREDITO";
-export const CREDIT_WEEKS_OPTIONS = [2, 4, 6, 8] as const;
-export type CreditWeeks = (typeof CREDIT_WEEKS_OPTIONS)[number];
+export const CREDIT_WEEKS_OPTIONS = [
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+] as const;
 
-export const PAYMENT_TYPE_LABELS: Record<PaymentType, string> = {
+export type DepositMethod = "EFECTIVO" | "TRANSFERENCIA" | "DEPOSITO";
+export const DEPOSIT_METHOD_LABELS: Record<DepositMethod, string> = {
   EFECTIVO: "Efectivo",
   TRANSFERENCIA: "Transferencia",
+  DEPOSITO: "Depósito",
+};
+
+export type CreditWeeks = (typeof CREDIT_WEEKS_OPTIONS)[number];
+export const PAYMENT_TYPE_LABELS: Record<PaymentType, string> = {
+  EFECTIVO: "Efectivo",
+  TRANSFERENCIA: "Transferencia / Depósito",
   CREDITO: "Crédito",
 };
 
@@ -99,6 +110,43 @@ export interface Customer {
   createdAt?: string;
 }
 
+/** Entrada de configuración que se manda al backend (una por opción elegida). */
+export interface OrderItemConfigurationEntry {
+  groupId: string;
+  optionId: string;
+  text?: string; // Texto del cliente, solo cuando la opción es de un grupo TEXT
+}
+/**Extra que se manda al backend: detalle libre  + costo adicional por pieza */
+export interface OrderItemExtraInput {
+  detail: string;
+  priceDeltaCents: number;
+}
+// Variante guardada en la foto del articulo
+export interface OrderItemSnapshotVariant {
+  id: string;
+  attributes: Record<string, string>;
+}
+/** Grupo resuelto en la foto: qué opción se eligió y cuánto sumó por pieza. */
+export interface OrderItemSnapshotGroup {
+  groupId: string;
+  groupName: string;
+  optionId: string;
+  label: string;
+  priceDeltaCents: number;
+  text?: string;
+}
+/**Extra guardado en la foto del artículo. */
+export interface OrderItemSnapshotExtra {
+  detail: string;
+  priceDeltaCents: number;
+}
+/** OrderItemSnapshot - foto guardada de la configuracion del articulo */
+export interface OrderItemSnapshot {
+  variant: OrderItemSnapshotVariant | null;
+  groups: OrderItemSnapshotGroup[];
+  extras: OrderItemSnapshotExtra[];
+}
+
 export interface OrderItem {
   id: string;
   position: number;
@@ -110,6 +158,9 @@ export interface OrderItem {
   material?: string | null;
   color?: string | null;
   productId?: string | null;
+  variantId?: string | null;
+  configuration?: OrderItemSnapshot | null;
+  variantLabel?: string | null;
   unitPriceCents: number;
   subtotalCents: number;
 }
@@ -129,6 +180,7 @@ export interface Order {
   depositCents: number;
   balanceCents: number;
   paymentType: PaymentType;
+  depositMethod?: DepositMethod | null;
   needsInvoice: boolean;
   billingRazonSocial?: string | null;
   billingRfc?: string | null;
@@ -141,7 +193,33 @@ export interface Order {
   createdAt: string;
   updatedAt: string;
   cashSessionMissing?: boolean;
+  stockShortages?: StockShortage[];
+  transferReference?: string | null;
+  depositBankAccountLabel?: string | null;
 }
+
+/** getItemSnapshot = foto de la configuración de un artículo, si la
+ *  tiene. Lee `configuration`, el nombre que devuelve el backend. */
+export const getItemSnapshot = (item: OrderItem): OrderItemSnapshot | null => {
+  const raw = item.configuration;
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    return {
+      variant: raw.variant ?? null,
+      groups: raw.groups ?? [],
+      extras: raw.extras ?? [],
+    };
+  }
+  return null;
+};
+
+/** variantLabelOf - etiqueta legible de la variante guardada */
+export const variantLabelOf = (
+  variant: OrderItemSnapshotVariant | null,
+): string => {
+  if (!variant) return "";
+  const values = Object.values(variant.attributes ?? {});
+  return values.length ? values.join(" · ") : "Sin variantes";
+};
 
 export interface CreateOrderItemInput {
   baseType: string;
@@ -152,7 +230,10 @@ export interface CreateOrderItemInput {
   material?: string;
   color?: string;
   productId?: string;
-  unitPriceCents: number;
+  variantId?: string;
+  configuration?: OrderItemConfigurationEntry[];
+  extras?: OrderItemExtraInput[];
+  unitPriceCents?: number;
 }
 
 export interface CreateOrderCustomerInput {
@@ -173,6 +254,8 @@ export interface CreateOrderInput {
   paymentType: PaymentType;
   creditWeeks?: number;
   depositCents: number;
+  depositMethod?: DepositMethod;
+  depositBankAccountId?: string;
   discountType: DiscountType;
   discountCents: number;
   discountPercent?: number;
@@ -198,6 +281,11 @@ export interface UpdateOrderInput {
   discountCents?: number;
   notes?: string;
   expectedDeliveryDate?: string;
+  needsInvoice?: boolean;
+  billingRazonSocial?: string | null;
+  billingRfc?: string | null;
+  billingRegimenFiscal?: string | null;
+  billingUsoCfdi?: string | null;
 }
 
 /** Estatus en los que un pedido todavía se puede editar (contrato backend). */
@@ -326,3 +414,81 @@ export interface RankingItem {
   ordersCount: number;
   subtotalCents: number;
 }
+
+/**
+ * StockShortage = faltante de stock de un artículo al crear/editar un
+ * pedido. El pedido SÍ se guarda (reserva parcial); la respuesta trae
+ * `stockShortages` solo cuando hay faltantes, igual que
+ * `cashSessionMissing` solo viene cuando falta la caja.
+ */
+export interface StockShortage {
+  productId: string; // artículo del catálogo que falta
+  variantId: string | null; // variante que falta (null si no hay variantes)
+  productName: string; // nombre del artículo
+  variantLabel: string | null; // etiqueta de la variante (null si no hay)
+  missingQuantity: number; // cuántas piezas faltan
+}
+
+export interface UpdateOrderStatusInput {
+  id: string;
+  status: OrderStatus;
+  collectBalance?: boolean;
+  collectMethod?: PaymentMethod;
+  collectBankAccountId?: string;
+  transferReference?: string;
+}
+
+// BillingMissingField = dato fiscal faltante: nombre del campo billing*
+// que falta cuando needsInvoice (misma clave que devuelve el backend en
+// PublicOrder.billingMissingFields).
+export type BillingMissingField =
+  | "billingRazonSocial"
+  | "billingRfc"
+  | "billingRegimenFiscal"
+  | "billingUsoCfdi";
+
+// BILLING_FIELD_LABELS = etiquetas de los datos fiscales, en el orden en
+// que se piden en el formulario (y en que se listan los faltantes).
+export const BILLING_FIELD_LABELS: Record<BillingMissingField, string> = {
+  billingRazonSocial: "Razón social",
+  billingRfc: "RFC",
+  billingRegimenFiscal: "Régimen fiscal",
+  billingUsoCfdi: "Uso de CFDI",
+};
+
+// BILLING_FIELDS = campos fiscales en orden de captura.
+export const BILLING_FIELDS = Object.keys(
+  BILLING_FIELD_LABELS,
+) as BillingMissingField[];
+
+// BillingValuesLike = forma mínima con datos fiscales: la cumplen los
+// valores del formulario (crear/editar) y la orden de la API (Order).
+export interface BillingValuesLike {
+  needsInvoice: boolean;
+  billingRazonSocial?: string | null;
+  billingRfc?: string | null;
+  billingRegimenFiscal?: string | null;
+  billingUsoCfdi?: string | null;
+  billingPostalCode?: string | null;
+  billingEmail?: string | null;
+  // billingMissingFields = faltantes según el backend (solo en Order).
+  billingMissingFields?: BillingMissingField[];
+}
+
+// billingMissingFieldsOf = datosFiscalesFaltantes: los billing* vacíos
+// cuando se requiere factura; [] si no se factura (sin factura no
+// "falta" nada). Si la orden ya trae billingMissingFields del backend,
+// esa lista manda (es la fuente de verdad); sin ella (formulario o
+// backend viejo) se deduce de los valores.
+export const billingMissingFieldsOf = (
+  values: BillingValuesLike,
+): BillingMissingField[] => {
+  if (!values.needsInvoice) return [];
+  if (values.billingMissingFields) return values.billingMissingFields;
+  return BILLING_FIELDS.filter((field) => !values[field]?.trim());
+};
+
+// billingMissingLabels = etiquetasDeFaltantes: "RFC, Código postal"
+// para el aviso ("Faltan datos fiscales: ...").
+export const billingMissingLabels = (fields: BillingMissingField[]): string =>
+  fields.map((field) => BILLING_FIELD_LABELS[field]).join(", ");

@@ -1,4 +1,4 @@
-import { apiClient } from "../../lib/apli-client";
+import { apiClient } from "../../lib/api-client";
 import { type Page, unwrapPage } from "../../lib/format";
 import type {
   CreateOrderInput,
@@ -10,6 +10,7 @@ import type {
   OrderStatus,
   RankingItem,
   UpdateOrderInput,
+  UpdateOrderStatusInput,
 } from "./types";
 
 // getCustomerByPhone
@@ -140,17 +141,6 @@ export const getOrderReceipt = async (id: string): Promise<OrderReceipt> => {
 
 // updateOrderStatus = actualizarEstatusDeOrden: cambia el estatus de la orden (PATCH /orders/:id/status).
 // collectBalance (opcional) = cobrar el saldo en efectivo al entregar.
-export const updateOrderStatus = async (
-  id: string,
-  status: OrderStatus,
-  collectBalance?: boolean,
-): Promise<Order> => {
-  const { data } = await apiClient.patch<Order>(`/orders/${id}/status`, {
-    status,
-    ...(collectBalance !== undefined ? { collectBalance } : {}),
-  });
-  return data;
-};
 
 export const getItemsRanking = async (
   from: string,
@@ -185,3 +175,25 @@ const mapRankingItem = (raw: RawRankingItem): RankingItem => ({
   ordersCount: raw.orderCount,
   subtotalCents: raw.totalSubtotalCents,
 });
+
+// updateOrderStatus = cambiarEstatusDelPedido: mueve el pedido en el
+// flujo (PATCH /orders/:id/status) y devuelve el pedido actualizado.
+export const updateOrderStatus = async ({
+  id,
+  status,
+  collectBalance,
+  collectMethod,
+  collectBankAccountId,
+  transferReference,
+}: UpdateOrderStatusInput): Promise<Order> => {
+  const { data } = await apiClient.patch<Order>(`/orders/${id}/status`, {
+    status,
+    // Solo se mandan cuando vienen: el backend los trata como
+    // opcionales y así el cuerpo queda limpio en un cambio normal.
+    ...(collectBalance !== undefined ? { collectBalance } : {}),
+    ...(collectMethod !== undefined ? { collectMethod } : {}),
+    ...(collectBankAccountId !== undefined ? { collectBankAccountId } : {}),
+    ...(transferReference !== undefined ? { transferReference } : {}),
+  });
+  return data;
+};

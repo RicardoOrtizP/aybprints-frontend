@@ -8,6 +8,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowLeftToLine,
   Banknote,
+  BanknoteIcon,
   BookA,
   CircleDollarSign,
   Contact,
@@ -16,6 +17,7 @@ import {
   Landmark,
   MenuIcon,
   Moon,
+  PackageOpen,
   Podium,
   Sun,
   Users,
@@ -31,16 +33,28 @@ import "../receipt-print.css";
 import { useLogout } from "../../features/auth/mutations";
 
 const navigation = [
-  { name: "Dashboard", href: "/dashboard", icon: Gauge },
+  { name: "Dashboard", href: "/dashboard", icon: Gauge, roles: ["ADMIN"] },
   { name: "Tablero", href: "/boards", icon: Kanban },
   { name: "Pedidos", href: "/orders", icon: BookA },
   { name: "Ranking", href: "/ranking", icon: Podium },
   { name: "Créditos", href: "/credits", icon: Banknote },
   // { name: "Cotizaciones", href: "/quotes", icon: Quote },
   { name: "Caja", href: "/cash", icon: CircleDollarSign },
-  { name: "Historial de caja", href: "/cash-history", icon: Landmark },
+  {
+    name: "Historial de caja",
+    href: "/cash-history",
+    icon: Landmark,
+    roles: ["ADMIN"],
+  },
+  { name: "Catálogo", href: "/catalog", icon: PackageOpen },
   { name: "Clientes", href: "/customers", icon: Contact },
-  { name: "Usuarios", href: "/users", icon: Users },
+  {
+    name: "Cuentas",
+    href: "/bank-accounts",
+    icon: BanknoteIcon,
+    roles: ["ADMIN"],
+  },
+  { name: "Usuarios", href: "/users", icon: Users, roles: ["ADMIN"] },
 ];
 
 export const AppLayout = () => {
@@ -59,6 +73,10 @@ export const AppLayout = () => {
       onSettled: () => navigate("/login", { replace: true }),
     });
   };
+
+  const visibleNavigation = navigation.filter(
+    (item) => !item.roles || (user && item.roles.includes(user.role)),
+  );
   return (
     <CommandPaletteProvider>
       <div className="min-h-screen bg-slate-50 dark:bg-zinc-800 flex flex-col font-sans text-slate-800 transition-colors duration-300">
@@ -84,8 +102,15 @@ export const AppLayout = () => {
               <div
                 className={`flex items-center gap-3 overflow-hidden ${desktopCollapsed ? "lg:justify-center lg:w-full" : ""}`}
               >
-                <div className="w-10 h-10 rounded-xl bg-indigo-600 dark:bg-white flex items-center justify-center text-white dark:text-zinc-900 font-bold text-lg shadow-indigo-600/50 shrink-0">
+                {/* <div className="w-10 h-10 rounded-xl bg-indigo-600 dark:bg-white flex items-center justify-center text-white dark:text-zinc-900 font-bold text-lg shadow-indigo-600/50 shrink-0">
                   A
+                </div> */}
+                <div className="w-10 h-10 rounded-xl bg-transparent dark:bg-white flex items-center justify-center text-white dark:text-zinc-900 font-bold text-lg shadow-indigo-600/50 shrink-0">
+                  <img
+                    src="/aybprints.svg"
+                    alt="A&B Prints"
+                    className="h-10 w-10 object-contain"
+                  />
                 </div>
                 {!desktopCollapsed && (
                   <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-white truncate lg:block">
@@ -94,7 +119,12 @@ export const AppLayout = () => {
                 )}
               </div>
               {/* Boton de cerrar para la vista movil */}
-              <button className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100">
+              <button
+                type="button"
+                aria-label="Cerrar menú"
+                onClick={() => setMobileMenuOpen(false)}
+                className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -105,7 +135,7 @@ export const AppLayout = () => {
                   Menú principal
                 </p>
               )}
-              {navigation.map((item) => {
+              {visibleNavigation.map((item) => {
                 const Icon = item.icon;
                 return (
                   <NavLink
@@ -182,7 +212,7 @@ export const AppLayout = () => {
                   {dark ? <Sun size={18} /> : <Moon size={18} />}
                 </Button>
               </div>
-              {/* <NotificationBell /> */}
+              <NotificationBell />
               <UserMenu
                 userName={user?.name ?? ""}
                 userEmail={user?.email ?? ""}

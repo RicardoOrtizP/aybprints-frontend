@@ -149,7 +149,7 @@ export function DataTable<T extends object>({
                 // </div>
               }
             >
-              {(row) => (
+              {/* {(row) => (
                 <Table.Row key={getRowKey(row)} id={getRowKey(row)}>
                   <Table.Collection items={columns}>
                     {(column) => (
@@ -161,6 +161,18 @@ export function DataTable<T extends object>({
                       </Table.Cell>
                     )}
                   </Table.Collection>
+                </Table.Row>
+              )} */}
+              {(row) => (
+                <Table.Row key={getRowKey(row)} id={getRowKey(row)}>
+                  {columns.map((column) => (
+                    <Table.Cell
+                      key={`${getRowKey(row)}-${column.key}`}
+                      className={`${alignClass(column.align)} ${column.className ?? ""}`}
+                    >
+                      {column.render(row)}
+                    </Table.Cell>
+                  ))}
                 </Table.Row>
               )}
             </Table.Body>

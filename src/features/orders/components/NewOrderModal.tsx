@@ -27,7 +27,7 @@ import { useLocation } from "react-router-dom";
 import { useOrderUiStore } from "../store";
 import { useEffect, useRef, useState } from "react";
 import { DialogModal } from "../../../components/ui/DialogModal";
-import { formatMoney, pesosToCents } from "../../../lib/format";
+import { formatDateOnly, formatMoney, pesosToCents } from "../../../lib/format";
 import type { NewOrderFormValues } from "../schemas";
 import type { OrderSummary } from "../lib/order-totals";
 import {
@@ -41,54 +41,9 @@ import { NewOrderForm } from "./NewOrderForm";
 import { ConfirmDialog } from "../../../components/ui/ConfirmDialog";
 import { OrderReceiptDialog } from "./OrderReceiptDialog";
 import { Button } from "@heroui/react";
-
-// buildCreateOrderInput = armarEntradaDeCrearOrden: convierte lo del
-// formulario (pesos) al contrato de la API (centavos). El descuento en
-// centavos ya viene calculado en el resumen (un solo lugar de cálculo).
-const buildCreateOrderInput = (
-  values: NewOrderFormValues,
-  summary: OrderSummary,
-): CreateOrderInput => ({
-  customerId: values.customerId || undefined,
-  // name: values.name.trim(),
-  // phone: values.phone.trim(),
-  customer: { name: values.name, phone: values.phone, channel: "PANEL" },
-  expectedDeliveryDate: values.expectedDeliveryDate,
-  referenceSource: values.referenceSource,
-  paymentType: values.paymentType,
-  creditWeeks:
-    values.paymentType === "CREDITO" ? values.creditWeeks : undefined,
-  depositCents: pesosToCents(values.depositPesos),
-  discountType: values.discountType,
-  discountCents: summary.discountCents,
-  discountPercent:
-    values.discountType === "PORCENTAJE" ? values.discountValue : undefined,
-  needsInvoice: values.needsInvoice,
-  billingRazonSocial: values.needsInvoice
-    ? values.billingRazonSocial?.trim()
-    : undefined,
-  billingRfc: values.needsInvoice
-    ? values.billingRfc?.trim().toUpperCase()
-    : undefined,
-  billingRegimenFiscal: values.needsInvoice
-    ? values.billingRegimenFiscal?.trim()
-    : undefined,
-  billingUsoCfdi: values.needsInvoice
-    ? values.billingUsoCfdi?.trim()
-    : undefined,
-  items: values.items.map((it) => ({
-    baseType: "Personalizado",
-    name: it.name.trim(),
-    description: it.description?.trim() || undefined,
-    quantity: it.quantity,
-    size: it.size?.trim() || undefined,
-    material: it.material?.trim() || undefined,
-    color: it.color?.trim() || undefined,
-    // technique: it.technique?.trim() || undefined,
-    productId: it.productId || undefined,
-    unitPriceCents: pesosToCents(it.unitPricePesos),
-  })),
-});
+import { buildCreateOrderInput } from "../lib/build-order-input";
+import { showStockShortagesWarning } from "../../notifications/stock-shortage-toast";
+import { PAYMENT_METHOD_LABELS } from "../payment-types";
 
 // PendingReview = revisión pendiente: lo capturado + su resumen, a la
 // espera de que el usuario confirme en el diálogo de confirmación.
@@ -138,6 +93,9 @@ export const NewOrderModal = () => {
       onSuccess: (order) => {
         setPendingReview(null);
         setCreatedOrder(order);
+        // Si faltó stock, el pedido se guardó con reserva parcial:
+        // toast de advertencia con los faltantes (además de la campana).
+        showStockShortagesWarning(order.stockShortages, order.folio);
       },
       onError: (error) => {
         setPendingReview(null);
@@ -188,30 +146,68 @@ export const NewOrderModal = () => {
         title="¿Crear la orden?"
         description={
           reviewValues && reviewSummary ? (
-            <span className="flex flex-col gap-1 text-left">
+            <span className="flex flex-col gap-2 text-left">
               <span>
                 Cliente: <strong>{reviewValues.name}</strong> (
-                {reviewValues.name})
-              </span>
-              <span>
-                {reviewValues.items.length} artículo
-                {reviewValues.items.length === 1 ? "" : "s"} —{" "}
-                {reviewValues.items
-                  .map((it) => `${it.quantity} × ${it.name}`)
-                  .join(", ")}
-              </span>
-              <span>Subtotal: {formatMoney(reviewSummary.subtotalCents)}</span>
-              <span>
-                Descuento: − {formatMoney(reviewSummary.discountCents)}
-              </span>
-              <span>IVA 16%: {formatMoney(reviewSummary.ivaCents)}</span>
-              <span>
-                Total: <strong>{formatMoney(reviewSummary.totalCents)}</strong>
-              </span>
-              <span>Anticipo: {formatMoney(reviewSummary.depositCents)}</span>
-              <span>Saldo: {formatMoney(reviewSummary.balanceCents)}</span>
-              <span>
+                {reviewValues.phone})
+                <br />
+                Fecha de entrega:{" "}
+                <strong>
+                  {formatDateOnly(reviewValues.expectedDeliveryDate)}
+                </strong>
+                <br />
                 Tipo de pago: {PAYMENT_TYPE_LABELS[reviewValues.paymentType]}
+                {reviewValues.paymentType === "CREDITO" &&
+                  ` · ${reviewValues.creditWeeks} semanas`}
+              </span>
+
+              <span className="border-t pt-2">
+                <strong>Artículos ({reviewValues.items.length})</strong>
+                {reviewValues.items.map((it, index) => (
+                  <span key={index} className="block">
+                    {it.quantity} × {it.name}
+                    {it.size ? ` · ${it.size}` : ""}
+                    {it.material ? ` · ${it.material}` : ""}
+                    {it.color ? ` · ${it.color}` : ""} —{" "}
+                    {formatMoney(Math.round(it.unitPricePesos * 100))} c/u
+                  </span>
+                ))}
+              </span>
+
+              <span className="border-t pt-2">
+                Subtotal: {formatMoney(reviewSummary.subtotalCents)}
+                <br />
+                Descuento: − {formatMoney(reviewSummary.discountCents)}
+                <br />
+                IVA 16%: {formatMoney(reviewSummary.ivaCents)}
+                <br />
+                Total: <strong>{formatMoney(reviewSummary.totalCents)}</strong>
+                <br />
+                Anticipo: {formatMoney(reviewSummary.depositCents)}
+                {reviewSummary.depositCents > 0 &&
+                  reviewValues.depositMethod &&
+                  ` · ${PAYMENT_METHOD_LABELS[reviewValues.depositMethod]}`}
+                <br />
+                Saldo:{" "}
+                <strong>{formatMoney(reviewSummary.balanceCents)}</strong>
+              </span>
+
+              <span className="border-t pt-2">
+                {reviewValues.needsInvoice ? (
+                  <>
+                    <strong>Facturación</strong>
+                    <br />
+                    {reviewValues.billingRazonSocial ||
+                      "Sin razón social"} ·{" "}
+                    {reviewValues.billingRfc || "Sin RFC"}
+                    <br />
+                    Régimen: {reviewValues.billingRegimenFiscal || "—"} · Uso
+                    CFDI: {reviewValues.billingUsoCfdi || "—"}
+                    <br />
+                  </>
+                ) : (
+                  "Sin facturación"
+                )}
               </span>
             </span>
           ) : undefined

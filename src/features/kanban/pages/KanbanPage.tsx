@@ -12,10 +12,11 @@ import { PageHeader } from "../../../components/ui/PageHeader";
 import { Button, Input, TextField } from "@heroui/react";
 import { KanbanSquare } from "lucide-react";
 import { PageTransition } from "../../../components/PageTransition";
-import { OrderDetailsDialog } from "../../orders/components/OrderDetailDialog ";
 import { OrderReceiptDialog } from "../../orders/components/OrderReceiptDialog";
 import { EditOrderModal } from "../../orders/components/EditOrderModal";
 import { DeliveryOrderDialog } from "../../orders/components/DeliverOrderDialog";
+import { OrderDetailDialog } from "../../orders/components/OrderDetailDialog";
+import { RegisterPaymentDialog } from "../../orders/components/RegisterPaymentDialog";
 
 export function KanbanPage() {
   const openNewOrder = useOrderUiStore((s) => s.openNewOrder);
@@ -126,7 +127,7 @@ export function KanbanPage() {
         )}
       </div>
       {orderSelected && orderAction === "VIEW" && (
-        <OrderDetailsDialog
+        <OrderDetailDialog
           order={orderSelected}
           onClose={() => {
             setOrderAction("");
@@ -136,7 +137,7 @@ export function KanbanPage() {
       )}
       {orderSelected && orderAction === "EDIT" && (
         <EditOrderModal
-          order={orderSelected}
+          orderId={orderSelected.id}
           onClose={() => {
             setOrderAction("");
             setOrderSelected(null);
@@ -154,6 +155,15 @@ export function KanbanPage() {
       )}
       {orderSelected && orderAction === "RECEIPT" && (
         <OrderReceiptDialog
+          order={orderSelected}
+          onClose={() => {
+            setOrderAction("");
+            setOrderSelected(null);
+          }}
+        />
+      )}
+      {orderSelected && orderAction === "PAY" && (
+        <RegisterPaymentDialog
           order={orderSelected}
           onClose={() => {
             setOrderAction("");

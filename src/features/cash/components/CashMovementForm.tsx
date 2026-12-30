@@ -76,7 +76,7 @@ export const CashMovementForm = () => {
   };
   return (
     <>
-      <Card className="shadow-sm bg-white dark:bg-zinc-900/50">
+      <div className="border border-slate-200 dark:border-zinc-900 rounded-xl bg-white dark:bg-zinc-900/50">
         <Card.Header className="px-6 pt-5 font-semibold dark:text-slate-100">
           Registrar movimiento
         </Card.Header>
@@ -118,7 +118,7 @@ export const CashMovementForm = () => {
             </Button>
           </form>
         </Card.Content>
-      </Card>
+      </div>
       <ConfirmDialog
         isOpen={showConfirmDialog}
         onOpenChange={setShowConfirmDialog}

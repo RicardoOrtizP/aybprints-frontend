@@ -16,7 +16,7 @@ export const creditKeys = {
 };
 */
 // creditKeys = claves de cache de creditos (TanStack Query)
-export const creditKeys = {
+/*export const creditKeys = {
   all: ["imprenta", "credits"] as const,
   lists: () => [...creditKeys.all, "list"] as const,
   // list = créditos individuales (un crédito por pedido), paginados por crédito.
@@ -35,7 +35,36 @@ export const creditKeys = {
       limit,
     ] as const,
   details: () => [...creditKeys.all, "detail"] as const,
+  // corte = corte de sábado (GET /credits/corte): resumen + clientes
+  // con saldo, vencidos primero.
+  corte: () => [...creditKeys.all, "corte"] as const,
   detail: (id: string) => [...creditKeys.details(), id] as const,
+  installments: (id: string) =>
+    [...creditKeys.all, "installments", id] as const,
+};*/
+
+import type { CreditsFilters } from "./types";
+
+export const creditKeys = {
+  all: ["credits"] as const,
+  // lists = listas: prefijo de TODOS los listados (individual y por
+  // cliente, con cualquier filtro/orden/fechas). Invalidar este
+  // prefijo (mutations.ts, al abonar) refresca ambas vistas.
+  lists: () => [...creditKeys.all, "list"] as const,
+  // list = listaIndividual: la clave lleva los filtros completos
+  // (estatus, búsqueda, página, orden y fechas), así cada
+  // combinación cachea por separado y cambiar el orden no muestra
+  // datos del orden anterior.
+  list: (filters: CreditsFilters) =>
+    [...creditKeys.lists(), "individual", filters] as const,
+  // byCustomer = listaPorCliente: igual que list, bajo el mismo
+  // prefijo lists() para que el abono la invalide también.
+  byCustomer: (filters: CreditsFilters) =>
+    [...creditKeys.lists(), "by-customer", filters] as const,
+  detail: (id: string) => [...creditKeys.all, "detail", id] as const,
+  // corte = corte de sábado (GET /credits/corte): resumen + clientes
+  // con saldo, vencidos primero.
+  corte: () => [...creditKeys.all, "corte"] as const,
   installments: (id: string) =>
     [...creditKeys.all, "installments", id] as const,
 };

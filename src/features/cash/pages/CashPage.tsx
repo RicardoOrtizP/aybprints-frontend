@@ -21,6 +21,8 @@ import { OpenCashDialogForm } from "../components/OpenCashDialogForm";
 import { CloseCashDialogForm } from "../components/CloseCashDialogForm";
 import { ConfirmDialog } from "../../../components/ui/ConfirmDialog";
 import { Link } from "react-router-dom";
+import { BankMethodKpis } from "../components/BankMethodKpis";
+import { CashMovementsTabs } from "../components/CashMovementsTab";
 
 // staggerContainer = contenedorEscalonado: el padre que retrasa la entrada
 // de cada hijo. `staggerChildren: 0.05` = cada hijo entra 0.05 s despues
@@ -115,10 +117,13 @@ export const CashPage = () => {
       </PageTransition>
     );
   } else {
-    const ingresos = session?.movements
+    const cashMovements = session?.movements.filter(
+      (m) => m.paymentMethod === null || m.paymentMethod === "EFECTIVO",
+    );
+    const ingresos = cashMovements
       .filter((m) => m.type === "INGRESO")
       .reduce((a, m) => a + m.amountCents, 0);
-    const gastos = session?.movements
+    const gastos = cashMovements
       .filter((m) => m.type === "GASTO")
       .reduce((a, m) => a + m.amountCents, 0);
 
@@ -136,13 +141,13 @@ export const CashPage = () => {
                 tone: "default",
               },
               {
-                label: "Ingresos",
+                label: "Ingresos en efectivo",
                 value: formatMoney(ingresos),
                 icon: TrendingUp,
                 tone: "green",
               },
               {
-                label: "Gastos / salidas",
+                label: "Gastos en efectivo",
                 value: formatMoney(gastos),
                 icon: TrendingDown,
                 tone: "magenta",
@@ -169,13 +174,16 @@ export const CashPage = () => {
               </Button>
             }
           />
-
+          <motion.div variants={fadeUpItem}>
+            <BankMethodKpis movements={session.movements} />
+          </motion.div>
           <div className="grid gap-4 lg:grid-cols-2">
             <motion.div variants={fadeUpItem}>
               <CashMovementForm />
             </motion.div>
             <motion.div variants={fadeUpItem}>
-              <Card className="w-full shadow-sm">
+              <CashMovementsTabs movements={session.movements} />
+              {/* <div className="w-full border border-slate-200 dark:border-zinc-900 rounded-xl bg-white dark:bg-zinc-900/50">
                 <Card.Header className="px-6 py-5 font-semibold dark:text-slate-100">
                   Movimientos del día
                 </Card.Header>
@@ -222,7 +230,7 @@ export const CashPage = () => {
                     </motion.div>
                   )}
                 </Card.Content>
-              </Card>
+              </div> */}
             </motion.div>
           </div>
         </div>

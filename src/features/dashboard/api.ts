@@ -1,6 +1,6 @@
 // getDashboardStats = obtenerEstadisticas: KPIs + ingresos por dia +
 
-import { apiClient } from "../../lib/apli-client";
+import { apiClient } from "../../lib/api-client";
 import type { DashboardFilters, DashboardStats } from "./types";
 
 // pedidos por estatus (GET /api/dashboard/stats).

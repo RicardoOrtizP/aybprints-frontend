@@ -1,4 +1,5 @@
 import {
+  BanknoteIcon,
   ClipboardList,
   CreditCard,
   History,
@@ -6,6 +7,7 @@ import {
   LayoutGrid,
   ListChecks,
   Package,
+  PackageOpen,
   PlusCircle,
   Trophy,
   User,
@@ -27,6 +29,7 @@ export interface Command {
   icon: LucideIcon;
   path?: string;
   action?: CommandAction;
+  roles?: string[];
 }
 
 export const COMMAND_SECTIONS: CommandSection[] = ["Acciones", "Navegación"];
@@ -75,6 +78,7 @@ export const COMMANDS: Command[] = [
     keywords: ["historial", "entregadas", "archivo"],
     icon: History,
     path: "/cash-history",
+    roles: ["ADMIN"],
   },
   {
     id: "ranking",
@@ -122,6 +126,24 @@ export const COMMANDS: Command[] = [
     path: "/customers",
   },
   {
+    id: "cuentas",
+    title: "Cuentas",
+    subtitle: "Cuentas de banco para depositos y transferencias",
+    section: "Navegación",
+    keywords: ["bank", "accounts", "banco", "cuentas"],
+    icon: BanknoteIcon,
+    path: "/bank-accounts",
+  },
+  {
+    id: "catalogo",
+    title: "Catálogo",
+    subtitle: "Lista de artículos disponibles",
+    section: "Navegación",
+    keywords: ["catalogo", "articulos", "productos"],
+    icon: PackageOpen,
+    path: "/catalog",
+  },
+  {
     id: "perfil",
     title: "Perfil",
     subtitle: "Mis datos y mi cuenta",
@@ -138,6 +160,7 @@ export const COMMANDS: Command[] = [
     keywords: ["panel", "inicio", "dashboard", "home"],
     icon: LayoutDashboard,
     path: "/dashboard",
+    roles: ["ADMIN"],
   },
 ];
 

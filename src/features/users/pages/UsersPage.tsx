@@ -19,6 +19,8 @@ import {
   EllipsisVertical,
   X,
   Check,
+  MailCheck,
+  KeyRound,
 } from "lucide-react";
 import { Button, Chip, Input, Label, ListBox, Select } from "@heroui/react";
 import { formatDate } from "../../../lib/format";
@@ -31,6 +33,9 @@ import { EmptyState } from "../../../components/ui/EmptyState";
 import { ActionMenu } from "../../../components/ui/ActionMenu";
 import { PageHeader } from "../../../components/ui/PageHeader";
 import { useDebounceValue } from "../../../hooks/useDebounce";
+import { VerifyEmailAction } from "../components/VerifyEmailAction";
+import { VerifyEmailDialog } from "../components/VerifyEmailDialog";
+import { ChangePasswordDialog } from "../components/ChangePasswordDialog";
 
 const ROLE_COLORS: Record<
   AdminRole,
@@ -52,6 +57,13 @@ export const UsersPage = () => {
   );
   const [sortOrder, setSortOrder] = useState<"ASC" | "DESC">("ASC");
   const [page, setPage] = useState(1);
+
+  const [userToDeactivate, setUserToDeactivate] = useState<AdminUser | null>(
+    null,
+  );
+  const [userToVerify, setUserToVerify] = useState<AdminUser | null>(null);
+  const [userToChangePassword, setUserToChangePassword] =
+    useState<AdminUser | null>(null);
 
   const searchDebounced = useDebounceValue(search);
 
@@ -154,65 +166,83 @@ export const UsersPage = () => {
       ),
     },
     {
+      key: "verifiedAt",
+      header: "Verificado",
+      render: (u) => (
+        <Chip
+          size="sm"
+          variant="primary"
+          color={u.emailVerifiedAt ? "success" : "danger"}
+        >
+          {u.emailVerifiedAt ? <Check width={12} /> : undefined}
+          {u.emailVerifiedAt ? "Verificado" : "Sin verificar"}
+        </Chip>
+      ),
+    },
+    {
       key: "actions",
       header: "Acciones",
       render: (u) => (
-        <ActionMenu
-          trigger={
-            <Button
-              isIconOnly
-              aria-label="Menu"
-              variant="secondary"
-              className="dark:text-white! text-zinc-900!"
-            >
-              <EllipsisVertical className="outline-none" />
-            </Button>
-          }
-          sections={[
-            {
-              header: "Acciones",
-              items: [
-                {
-                  id: `${u.email}-opt`,
-                  label: u.isActive ? "Desactivar" : "Reactivar",
-                  description: `${u.isActive ? "Desactivar" : "Reactivar"} usuario`,
-                  icon: u.isActive ? X : Check,
-                  isDisabled: !isAdmin || isSelf(u.id) || busy,
-                  onSelect: () => {
-                    if (u.isActive) {
-                      setUserToDeactivate(u);
-                    } else {
-                      changeActive.mutate({ id: u.id, isActive: true });
-                    }
+        <>
+          <ActionMenu
+            trigger={
+              <Button
+                isIconOnly
+                aria-label="Menu"
+                variant="secondary"
+                className="dark:text-white! text-zinc-900!"
+              >
+                <EllipsisVertical className="outline-none" />
+              </Button>
+            }
+            sections={[
+              {
+                header: "Acciones",
+                items: [
+                  {
+                    id: `${u.email}-opt`,
+                    label: u.isActive ? "Desactivar" : "Reactivar",
+                    description: `${u.isActive ? "Desactivar" : "Reactivar"} usuario`,
+                    icon: u.isActive ? X : Check,
+                    isDisabled: !isAdmin || isSelf(u.id) || busy,
+                    onSelect: () => {
+                      if (u.isActive) {
+                        setUserToDeactivate(u);
+                      } else {
+                        changeActive.mutate({ id: u.id, isActive: true });
+                      }
+                    },
                   },
-                },
-              ],
-            },
-          ]}
-        />
-        // <Button
-        //   size="sm"
-        //   variant="ghost"
-        //   isDisabled={!isAdmin || isSelf(u.id) || busy}
-        //   onPress={() => {
-        //     //   changeActive.mutate({ id: u.id, isActive: !u.isActive })
-        //     if (u.isActive) {
-        //       setUserToDeactivate(u);
-        //     } else {
-        //       changeActive.mutate({ id: u.id, isActive: true });
-        //     }
-        //   }}
-        // >
-        //   {u.isActive ? "Desactivar" : "Reactivar"}
-        // </Button>
+                  // Solo si su correo aún no está verificado
+                  ...(u.emailVerifiedAt === null
+                    ? [
+                        {
+                          id: `${u.email}-verify`,
+                          label: "Verificar correo",
+                          description: "Marcar el correo como verificado",
+                          icon: MailCheck,
+                          isDisabled: !isAdmin || isSelf(u.id) || busy,
+                          onSelect: () => setUserToVerify(u),
+                        },
+                      ]
+                    : []),
+                  {
+                    id: `${u.email}-password`,
+                    label: "Cambiar contraseña",
+                    description:
+                      "Poner una contraseña nueva sin pedir la anterior",
+                    icon: KeyRound,
+                    isDisabled: !isAdmin || isSelf(u.id) || busy,
+                    onSelect: () => setUserToChangePassword(u),
+                  },
+                ],
+              },
+            ]}
+          />
+        </>
       ),
     },
   ];
-
-  // usuario para desactivar
-  const [userToDeactivate, setUserToDeactivate] = useState<AdminUser | null>(
-    null,
-  );
 
   return (
     <PageTransition>
@@ -366,6 +396,14 @@ export const UsersPage = () => {
               { onSettled: () => setUserToDeactivate(null) },
             );
           }}
+        />
+        <VerifyEmailDialog
+          user={userToVerify}
+          onClose={() => setUserToVerify(null)}
+        />
+        <ChangePasswordDialog
+          user={userToChangePassword}
+          onClose={() => setUserToChangePassword(null)}
         />
       </div>
     </PageTransition>

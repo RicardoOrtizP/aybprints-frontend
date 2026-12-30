@@ -20,6 +20,7 @@ import {
   Clock,
   EllipsisVertical,
   Grid3x2,
+  HandCoins,
   Inbox,
   Info,
   LayoutGrid,
@@ -38,10 +39,11 @@ import { formatDate, isOverdue } from "../../../lib/format";
 import { StatusBadge } from "../components/StatusBadge";
 import { ActionMenu } from "../../../components/ui/ActionMenu";
 import { useDebounceValue } from "../../../hooks/useDebounce";
-import { OrderDetailsDialog } from "../components/OrderDetailDialog ";
+import { OrderDetailDialog } from "../components/OrderDetailDialog";
 import { EditOrderModal } from "../components/EditOrderModal";
 import { OrderReceiptDialog } from "../components/OrderReceiptDialog";
 import { DeliveryOrderDialog } from "../components/DeliverOrderDialog";
+import { RegisterPaymentDialog } from "../components/RegisterPaymentDialog";
 
 type TypeView = "TABLE" | "GRID";
 const ALL_STATUSES = "ALL";
@@ -70,7 +72,7 @@ export const OrderPage = () => {
     sortOrder,
     search: debouncedSearch,
     page,
-    limit: 20,
+    limit: 10,
   });
 
   const move = useUpdateOrderStatus();
@@ -227,6 +229,18 @@ export const OrderPage = () => {
                   icon: ReceiptText,
                   onSelect: () => {
                     setActionSelected("receipt");
+                    setOrderSelected(o);
+                  },
+                },
+                {
+                  id: `o-${o.id}-pay`,
+                  label: "Registrar abono",
+                  description:
+                    "Registrar abono a la orden, no aplica a creditos.",
+                  icon: HandCoins,
+                  isDisabled: o.paymentType === "CREDITO",
+                  onSelect: () => {
+                    setActionSelected("pay");
                     setOrderSelected(o);
                   },
                 },
@@ -521,7 +535,7 @@ export const OrderPage = () => {
         )}
       </div>
       {orderSelected && actionSelected === "view" && (
-        <OrderDetailsDialog
+        <OrderDetailDialog
           order={orderSelected}
           onClose={() => {
             setActionSelected("");
@@ -531,7 +545,7 @@ export const OrderPage = () => {
       )}
       {orderSelected && actionSelected === "edit" && (
         <EditOrderModal
-          order={orderSelected}
+          orderId={orderSelected.id}
           onClose={() => {
             setActionSelected("");
             setOrderSelected(null);
@@ -549,6 +563,15 @@ export const OrderPage = () => {
       )}
       {orderSelected && actionSelected === "delivery" && (
         <DeliveryOrderDialog
+          order={orderSelected}
+          onClose={() => {
+            setActionSelected("");
+            setOrderSelected(null);
+          }}
+        />
+      )}
+      {orderSelected && actionSelected === "pay" && (
+        <RegisterPaymentDialog
           order={orderSelected}
           onClose={() => {
             setActionSelected("");
