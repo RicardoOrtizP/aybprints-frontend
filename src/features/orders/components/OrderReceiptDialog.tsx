@@ -171,7 +171,21 @@ export function OrderReceiptContent({
   return (
     <article className="receipt-paper" aria-label={`Recibo ${order.folio}`}>
       <header>
-        <div className="flex flex-col items-center">
+        <div className="flex flex-col items-center receipt-center">
+          <img
+            src={`${window.location.origin}/aybprints.svg`}
+            alt="A&B Prints"
+            style={{
+              display: "block",
+              width: "110px",
+              height: "auto",
+              margin: "0 auto 4px",
+              // printColorAdjust = ajusteColorImpresion: que el navegador
+              // no lave los colores del logo al imprimir.
+              printColorAdjust: "exact",
+              WebkitPrintColorAdjust: "exact",
+            }}
+          />
           <h2 className="items-center font-bold text-xl">A&B Prints</h2>
           <p className="text-center text-sm font-semibold">
             Lerdo de Tejada 11-A, Centro, 47000 San Juan de los Lagos, Jal.

@@ -30,6 +30,7 @@ const receiptStyles = `
   .receipt-balance { margin-top: 4px; font-size: 12px; }
   .receipt-footer { padding-top: 10px; border-top: 1px dashed #222; }
   .receipt-footer p:last-child { margin-top: 6px; font-size: 9px; }
+  .receipt-center { text-align: center; }
 `;
 
 export function printReceiptHtml(
