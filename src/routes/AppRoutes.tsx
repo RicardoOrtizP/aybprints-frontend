@@ -42,7 +42,7 @@ export const AppRoutes = () => {
           <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route element={<RequireAuth />}>
             <Route element={<AppLayout />}>
-              <Route path="/home" element={<>Home page</>} />
+              {/* <Route path="/home" element={<>Home page</>} /> */}
               <Route path="/customers" element={<CustomersPage />} />
               <Route path="/cash" element={<CashPage />} />
               <Route path="/orders" element={<OrderPage />} />
